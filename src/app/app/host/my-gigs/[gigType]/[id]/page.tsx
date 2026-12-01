@@ -51,6 +51,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { capitalize, formatDuration, formatGigSchedule, formatSchedule, formatWorkDuration, payLabel, salary } from "@/lib/gig-format";
 import { GIG_TYPE_BADGE_CLASSES, type GigTypeKey } from "@/lib/earnings";
 import {
+  HOST_GIG_COLLECTIONS,
   canCancelGig,
   canDeleteGig,
   canEditGig,
@@ -78,6 +79,7 @@ import CashPaymentDialog from "../../components/CashPaymentDialog";
 import SaveTemplateDialog from "../../components/SaveTemplateDialog";
 import ViewPaymentCodeDialog from "../../components/ViewPaymentCodeDialog";
 import GigLocationMap from "../../components/GigLocationMap";
+import LocationRequestsCard from "../../components/LocationRequestsCard";
 import WorkerTrackingMap from "../../components/WorkerTrackingMap";
 
 function formatStatus(status: string) {
@@ -852,6 +854,7 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
             </div>
 
             <div className="space-y-4 lg:col-span-2">
+              <LocationRequestsCard collectionName={HOST_GIG_COLLECTIONS[gig.gigType]} gigId={gig.id} />
               <Card className="p-5">
                 <CardHeader className="p-0">
                   <CardTitle className="text-sm">Gig Overview</CardTitle>

@@ -19,6 +19,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { fetchExactLocation, overlayExact, subscribeExactLocation } from "@/lib/gig-location-privacy";
 import type { ActionResult } from "@/lib/browse-gigs";
 import { fetchHostCompletedEntries, type GigTypeKey } from "@/lib/earnings";
 import { hourlyPayAmount } from "@/lib/gig-format";
@@ -590,7 +591,8 @@ export async function fetchHostGigDetail(gigType: GigTypeKey, id: string): Promi
   const collectionName = HOST_GIG_COLLECTIONS[gigType];
   const snap = await getDoc(doc(db, collectionName, id));
   if (!snap.exists()) return null;
-  const data = snap.data();
+  // The host sees the exact location (lib/gig-location-privacy.ts).
+  const data = overlayExact(snap.data(), await fetchExactLocation(collectionName, id));
 
   const workerSlots = (data.workerSlots as number | undefined) ?? 1;
   let workersRaw: { id: string; data: Record<string, unknown> }[] = [];
@@ -618,6 +620,8 @@ export function subscribeHostGigDetail(
   const gigRef = doc(db, collectionName, id);
 
   let latestGigData: Record<string, unknown> | null = null;
+  // Exact location for the host; the gig doc only has the ~1 km one.
+  let latestExact: Record<string, unknown> | null = null;
   let latestWorkersRaw: { id: string; data: Record<string, unknown> }[] = [];
   let workersUnsub: Unsubscribe | null = null;
   let stopped = false;
@@ -627,7 +631,7 @@ export function subscribeHostGigDetail(
 
   function emit() {
     if (!latestGigData) return;
-    buildHostGigDetail(gigType, id, latestGigData, latestWorkersRaw, profileCache).then(
+    buildHostGigDetail(gigType, id, overlayExact(latestGigData, latestExact), latestWorkersRaw, profileCache).then(
       (detail) => {
         if (!stopped) onData(detail);
       },
@@ -670,9 +674,15 @@ export function subscribeHostGigDetail(
     onError
   );
 
+  const exactUnsub = subscribeExactLocation(collectionName, id, (exact) => {
+    latestExact = exact;
+    emit();
+  });
+
   return () => {
     stopped = true;
     gigUnsub();
+    exactUnsub();
     workersUnsub?.();
   };
 }

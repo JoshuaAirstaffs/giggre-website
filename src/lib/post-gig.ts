@@ -1,7 +1,6 @@
 import {
   GeoPoint,
   Timestamp,
-  addDoc,
   arrayRemove,
   collection,
   deleteField,
@@ -17,6 +16,12 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import {
+  createGigWithPrivateLocation,
+  fetchExactLocation,
+  overlayExact,
+  updateGigWithPrivateLocation,
+} from "@/lib/gig-location-privacy";
 import { ratingAverage, type RatingAggregate } from "@/lib/ratings";
 
 // Mirrors the host app's gig-posting flow — see
@@ -107,7 +112,9 @@ function commonGigFields(input: CommonGigInput) {
 // app's client-side matching service — category/duration are fixed values
 // the mobile screen hardcodes too (see quick_gig_matching_service.dart).
 export async function postQuickGig(input: CommonGigInput): Promise<string> {
-  const ref = await addDoc(collection(db, "quick_gigs"), {
+  // Public doc gets a ~1 km location; the exact one goes to its private
+  // record (lib/gig-location-privacy.ts).
+  const ref = await createGigWithPrivateLocation("quick_gigs", {
     ...commonGigFields(input),
     gigType: "quick",
     category: "Quick",
@@ -127,7 +134,7 @@ export interface OpenGigInput extends CommonGigInput {
 // host accepts — `requiredSkills` stays an array for schema compatibility
 // with the mobile app, though the host only ever picks one skill here.
 export async function postOpenGig(input: OpenGigInput): Promise<string> {
-  const ref = await addDoc(collection(db, "open_gigs"), {
+  const ref = await createGigWithPrivateLocation("open_gigs", {
     ...commonGigFields(input),
     gigType: "open",
     requiredSkills: [input.requiredSkill],
@@ -155,7 +162,7 @@ export async function postOfferedGig(input: OfferedGigInput): Promise<string> {
   const workerSlots = input.workers.length;
   const isSingle = workerSlots === 1;
 
-  const ref = await addDoc(collection(db, "offered_gigs"), {
+  const ref = await createGigWithPrivateLocation("offered_gigs", {
     ...commonGigFields({ ...input, workerSlots }),
     gigType: "offered",
     skillRequired: input.skillRequired,
@@ -221,7 +228,7 @@ function commonGigUpdateFields(input: Omit<CommonGigInput, "workerSlots">) {
 // posted fresh with the new values. workerSlots is separately editable here
 // (open gigs only; an offered gig's slot count is fixed by its recipients).
 export async function updateOpenGig(gigId: string, input: OpenGigInput): Promise<void> {
-  await updateDoc(doc(db, "open_gigs", gigId), {
+  await updateGigWithPrivateLocation("open_gigs", gigId, input.hostId, {
     ...commonGigUpdateFields(input),
     workerSlots: input.workerSlots,
     requiredSkills: [input.requiredSkill],
@@ -239,7 +246,7 @@ export async function updateOfferedGig(
   gigId: string,
   input: Omit<OfferedGigInput, "workers">
 ): Promise<void> {
-  await updateDoc(doc(db, "offered_gigs", gigId), {
+  await updateGigWithPrivateLocation("offered_gigs", gigId, input.hostId, {
     ...commonGigUpdateFields(input),
     skillRequired: input.skillRequired,
     experienceLevel: input.experienceLevel,
@@ -295,7 +302,8 @@ const EDIT_GIG_COLLECTIONS: Record<"open" | "offered", string> = {
 export async function fetchGigForEdit(gigType: "open" | "offered", gigId: string): Promise<EditGigData | null> {
   const snap = await getDoc(doc(db, EDIT_GIG_COLLECTIONS[gigType], gigId));
   if (!snap.exists()) return null;
-  const data = snap.data();
+  // The host edits the exact location, not the public ~1 km one.
+  const data = overlayExact(snap.data(), await fetchExactLocation(EDIT_GIG_COLLECTIONS[gigType], gigId));
   const geo = data.location as GeoPoint | undefined;
 
   let recipientNames: string[] | undefined;
