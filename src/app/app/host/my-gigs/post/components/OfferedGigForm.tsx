@@ -27,6 +27,7 @@ import {
   type ExperienceLevel,
   type WorkerLookupResult,
 } from "@/lib/post-gig";
+import { ensureRouteRulesLoaded, isRouteSkill } from "@/lib/gig-route";
 import { useCommonGigFields } from "./useCommonGigFields";
 import { CommonGigDetails, CommonGigSchedule } from "./CommonGigFields";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -51,6 +52,9 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
     setLocation,
     locating,
     captureLocation,
+    setDropoffLocation,
+    dropoffLocating,
+    captureDropoffLocation,
     reset,
     seedFields,
     validateCommon,
@@ -80,6 +84,16 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
   // Gig photos (optional, up to 5) — uploaded when the gig is posted.
   const [photos, setPhotos] = useState<File[]>([]);
   const [lastGigId, setLastGigId] = useState<string | null>(null);
+  // Bumped once the admin-extensible route rules (Firestore skills/task
+  // types, see lib/gig-route.ts) finish loading, so isRouteSkill picks up
+  // anything beyond the built-in name list without needing another
+  // unrelated re-render first.
+  const [, setRouteRulesVersion] = useState(0);
+  const isRouteGig = isRouteSkill(skillRequired);
+
+  useEffect(() => {
+    ensureRouteRulesLoaded().then(() => setRouteRulesVersion((v) => v + 1));
+  }, []);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [favorites, setFavorites] = useState<WorkerLookupResult[]>([]);
@@ -201,6 +215,10 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
     if (!editGig && selectedWorkers.length === 0) {
       return toast.error("Choose at least one worker to offer this gig to.");
     }
+    if (isRouteGig && !fields.dropoffLocation) return toast.error("Add a drop-off point for this skill.");
+    if (isRouteGig && fields.deliveryPayer === "receiver" && !fields.receiverName.trim()) {
+      return toast.error("Add the receiver's name.");
+    }
     const contentError = await checkContent(customTask);
     if (contentError) return toast.error(contentError);
 
@@ -236,6 +254,12 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
         customSkill: isCustomSkill(skillRequired, skills),
         taskTypeId: taskTypeId && taskTypeId !== OTHER_TASK_TYPE ? taskTypeId : undefined,
         customTaskType: customTask,
+        dropoffLocation: isRouteGig ? fields.dropoffLocation : null,
+        dropoffAddress: isRouteGig ? fields.dropoffAddress.trim() : undefined,
+        dropoffPlace: isRouteGig ? fields.dropoffPlace : null,
+        deliveryPayer: isRouteGig ? fields.deliveryPayer : undefined,
+        receiverName: isRouteGig ? fields.receiverName.trim() : undefined,
+        receiverPhone: isRouteGig ? fields.receiverPhone.trim() : undefined,
       };
       if (editGig) {
         await updateOfferedGig(editGig.gigId, input);
@@ -438,6 +462,10 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
           setLocation={setLocation}
           locating={locating}
           captureLocation={captureLocation}
+          isRouteGig={isRouteGig}
+          setDropoffLocation={setDropoffLocation}
+          dropoffLocating={dropoffLocating}
+          captureDropoffLocation={captureDropoffLocation}
         />
       </div>
 

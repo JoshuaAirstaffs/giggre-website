@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { countryCodeFromCoordinates } from "@/lib/browse-gigs";
 import { CONTENT_REJECTION_MESSAGE, containsBlockedContent } from "@/lib/content-filter";
 import { currencyCodeForCountry, reverseGeocode, type GigLocation, type GigPlace, type PayType } from "@/lib/post-gig";
+import type { DeliveryPayer } from "@/lib/gig-route";
 import { useAppSelector } from "@/store/hooks";
 
 export interface CommonGigFieldsState {
@@ -43,6 +44,18 @@ export interface CommonGigFieldsState {
   countryCode: string | null;
   // Searchable place parts of `location`, from the same reverse-geocode.
   place: GigPlace | null;
+  // Drop-off point — only asked for on route gigs (delivery/errand skills or
+  // task types, see lib/gig-route.ts). `dropoffFromGps` is display-only,
+  // mirroring the app's "Use My Location" vs "Select on Map" active state.
+  dropoffLocation: GigLocation | null;
+  dropoffAddress: string;
+  dropoffPlace: GigPlace | null;
+  dropoffFromGps: boolean;
+  // "Who pays the worker?" — only meaningful on a route gig. Defaults to the
+  // host paying, same as the app (deliveryPaymentFields' fromData default).
+  deliveryPayer: DeliveryPayer;
+  receiverName: string;
+  receiverPhone: string;
 }
 
 const emptyCommonFields: CommonGigFieldsState = {
@@ -60,12 +73,20 @@ const emptyCommonFields: CommonGigFieldsState = {
   location: null,
   countryCode: null,
   place: null,
+  dropoffLocation: null,
+  dropoffAddress: "",
+  dropoffPlace: null,
+  dropoffFromGps: false,
+  deliveryPayer: "host",
+  receiverName: "",
+  receiverPhone: "",
 };
 
 export function useCommonGigFields() {
   const profile = useAppSelector((root) => root.user.profile);
   const [fields, setFields] = useState<CommonGigFieldsState>(emptyCommonFields);
   const [locating, setLocating] = useState(false);
+  const [dropoffLocating, setDropoffLocating] = useState(false);
   // The host's own current location — separate from `fields.location` (the
   // picked gig location) — used only for the cross-country check below.
   // Mirrors the worker browse page's `myLocation`: seed from the saved
@@ -116,6 +137,38 @@ export function useCommonGigFields() {
       if (requestId !== geocodeRequestId.current) return;
       setFields((f) => ({ ...f, countryCode, place, address: address ?? f.address }));
     });
+  }
+
+  // Drop-off counterpart to setLocation above — own geocode request-id guard
+  // so a stale pickup drag can't clobber a newer drop-off pick or vice versa.
+  const dropoffGeocodeRequestId = useRef(0);
+
+  function setDropoffLocation(location: GigLocation, fromGps = false) {
+    setFields((f) => ({ ...f, dropoffLocation: location, dropoffPlace: null, dropoffFromGps: fromGps }));
+    const requestId = ++dropoffGeocodeRequestId.current;
+    reverseGeocode(location.lat, location.lng).then(({ address, place }) => {
+      if (requestId !== dropoffGeocodeRequestId.current) return;
+      setFields((f) => ({ ...f, dropoffPlace: place, dropoffAddress: address ?? f.dropoffAddress }));
+    });
+  }
+
+  function captureDropoffLocation() {
+    if (!navigator.geolocation) {
+      toast.error("Your browser doesn't support location access.");
+      return;
+    }
+    setDropoffLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setDropoffLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }, true);
+        setDropoffLocating(false);
+      },
+      () => {
+        toast.error("Couldn't get your location. Please try again, or select it on the map.");
+        setDropoffLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 }
+    );
   }
 
   function captureLocation() {
@@ -185,6 +238,12 @@ export function useCommonGigFields() {
     address: string;
     place?: GigPlace | null;
     scheduledDate: Date | null;
+    dropoffLocation?: GigLocation | null;
+    dropoffAddress?: string;
+    dropoffPlace?: GigPlace | null;
+    deliveryPayer?: DeliveryPayer;
+    receiverName?: string;
+    receiverPhone?: string;
   }) {
     const rate = seed.payType === "hourly" ? (seed.hourlyRate ?? 0) : seed.budget;
     const estimatedHours = seed.payType === "hourly" && seed.hourlyRate ? seed.budget / seed.hourlyRate : null;
@@ -206,6 +265,13 @@ export function useCommonGigFields() {
       location: seed.location,
       countryCode: seed.place?.countryCode ?? null,
       place: seed.place ?? null,
+      dropoffLocation: seed.dropoffLocation ?? null,
+      dropoffAddress: seed.dropoffAddress ?? "",
+      dropoffPlace: seed.dropoffPlace ?? null,
+      dropoffFromGps: false,
+      deliveryPayer: seed.deliveryPayer ?? "host",
+      receiverName: seed.receiverName ?? "",
+      receiverPhone: seed.receiverPhone ?? "",
     });
   }
 
@@ -309,6 +375,9 @@ export function useCommonGigFields() {
     setLocation,
     locating,
     captureLocation,
+    setDropoffLocation,
+    dropoffLocating,
+    captureDropoffLocation,
     reset,
     seedFields,
     validateCommon,

@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  Flag,
   Heart,
   Hourglass,
   MapPin,
@@ -21,6 +22,7 @@ import {
   Bookmark,
   Navigation,
   Pencil,
+  Phone,
   RefreshCw,
   Trash2,
   User,
@@ -955,11 +957,44 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                       <MapPin className="size-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs text-muted">Address</p>
+                      <p className="text-xs text-muted">{gig.dropoffLocation ? "Pick-up" : "Address"}</p>
                       <p className="text-sm text-ink">{gig.address || "—"}</p>
                     </div>
                   </div>
-                  {gig.location && <GigLocationMap location={gig.location} />}
+                  {gig.dropoffLocation && (
+                    <>
+                      <Separator />
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--success-start)/10 text-(--success-text)">
+                          <Flag className="size-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs text-muted">
+                            Drop-off{gig.routeDistanceKm != null && ` · ${gig.routeDistanceKm.toFixed(1)} km`}
+                          </p>
+                          <p className="text-sm text-ink">{gig.dropoffAddress || "—"}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {gig.deliveryPayer === "receiver" && (
+                    <>
+                      <Separator />
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted">
+                          <Phone className="size-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs text-muted">Receiver pays on delivery</p>
+                          <p className="text-sm text-ink">
+                            {gig.receiverName || "—"}
+                            {gig.receiverPhone && <span className="text-muted"> · {gig.receiverPhone}</span>}
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {gig.location && <GigLocationMap location={gig.location} dropoff={gig.dropoffLocation} />}
                 </CardContent>
               </Card>
 

@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { currencySymbol } from "@/lib/utils";
+import { cn, currencySymbol } from "@/lib/utils";
 import type { CommonGigFieldsState } from "./useCommonGigFields";
 import type { GigLocation } from "@/lib/post-gig";
+import { routeDistanceKm, type DeliveryPayer } from "@/lib/gig-route";
 import LocationMapPicker from "./LocationMapPicker";
 
 function ClearableInput({
@@ -208,6 +209,86 @@ interface CommonGigScheduleProps {
   // service keyed off a real scheduledDate (see quick_gig_matching_service.dart),
   // which has no concept of "Anytime", so QuickGigForm opts out.
   allowAnytime?: boolean;
+  // Route gigs (delivery/errand skill or task type — see lib/gig-route.ts)
+  // relabel Location to "Pick-up point" and show a required Drop-off point
+  // plus a "Who pays the worker?" choice right after it.
+  isRouteGig?: boolean;
+  setDropoffLocation?: (location: GigLocation) => void;
+  dropoffLocating?: boolean;
+  captureDropoffLocation?: () => void;
+}
+
+/** "Who pays the worker?" on a route gig — mirrors DeliveryPayerField in the app's delivery_payment.dart. */
+function DeliveryPayerField({
+  payer,
+  onPayerChange,
+  receiverName,
+  onReceiverNameChange,
+  receiverPhone,
+  onReceiverPhoneChange,
+}: {
+  payer: DeliveryPayer;
+  onPayerChange: (payer: DeliveryPayer) => void;
+  receiverName: string;
+  onReceiverNameChange: (value: string) => void;
+  receiverPhone: string;
+  onReceiverPhoneChange: (value: string) => void;
+}) {
+  const options: { value: DeliveryPayer; title: string; body: string }[] = [
+    { value: "host", title: "I pay on delivery", body: "You're at the drop-off and pay the worker cash when it arrives." },
+    { value: "receiver", title: "Receiver pays on delivery", body: "Someone else receives it and pays the worker cash." },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <Label>Who pays the worker?</Label>
+      <div className="space-y-2">
+        {options.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onPayerChange(opt.value)}
+            className={cn(
+              "w-full rounded-lg border p-3 text-left transition-colors",
+              payer === opt.value ? "border-(--success-start) bg-(--success-start)/10" : "border-hairline"
+            )}
+          >
+            <p className={cn("text-sm", payer === opt.value ? "font-semibold text-(--success-text)" : "font-medium text-ink")}>
+              {opt.title}
+            </p>
+            <p className="mt-0.5 text-xs text-muted">{opt.body}</p>
+          </button>
+        ))}
+      </div>
+      {payer === "receiver" && (
+        <div className="space-y-2 pt-1">
+          <div className="space-y-1">
+            <Label htmlFor="receiver-name" className="text-xs font-normal text-muted-foreground">
+              Receiver&apos;s name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="receiver-name"
+              value={receiverName}
+              onChange={(e) => onReceiverNameChange(e.target.value)}
+              placeholder="Who receives the item"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="receiver-phone" className="text-xs font-normal text-muted-foreground">
+              Receiver&apos;s phone (optional)
+            </Label>
+            <Input
+              id="receiver-phone"
+              type="tel"
+              value={receiverPhone}
+              onChange={(e) => onReceiverPhoneChange(e.target.value)}
+              placeholder="So the worker can call"
+            />
+          </div>
+          <p className="text-xs text-muted">The worker sees these after being accepted, to find the receiver at the drop-off.</p>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Schedule + location — the "when and where" side of the form. Rendered in
@@ -219,6 +300,10 @@ export function CommonGigSchedule({
   locating,
   captureLocation,
   allowAnytime = true,
+  isRouteGig = false,
+  setDropoffLocation,
+  dropoffLocating = false,
+  captureDropoffLocation,
 }: CommonGigScheduleProps) {
   return (
     <div className="space-y-4">
@@ -291,7 +376,7 @@ export function CommonGigSchedule({
 
       <div className="space-y-1.5">
         <Label>
-          Location <span className="text-destructive">*</span>
+          {isRouteGig ? "Pick-up point" : "Location"} <span className="text-destructive">*</span>
         </Label>
         <LocationMapPicker
           location={fields.location}
@@ -314,6 +399,49 @@ export function CommonGigSchedule({
         </div>
         <p className="text-xs text-muted">Auto-filled from the map — drag the pin or search above to change it.</p>
       </div>
+
+      {isRouteGig && setDropoffLocation && (
+        <div className="space-y-1.5 rounded-lg border border-(--success-start)/30 bg-(--success-start)/5 p-3">
+          <Label>
+            Drop-off point <span className="text-destructive">*</span>
+          </Label>
+          <p className="text-xs text-muted">
+            {fields.location && fields.dropoffLocation
+              ? `${routeDistanceKm(fields.location, fields.dropoffLocation).toFixed(1)} km from pick-up (straight line)`
+              : "Where this gig delivers or goes to."}
+          </p>
+          <LocationMapPicker
+            location={fields.dropoffLocation}
+            onLocationChange={setDropoffLocation}
+            locating={dropoffLocating}
+            onUseCurrentLocation={captureDropoffLocation ?? (() => {})}
+          />
+          <div className="flex gap-2">
+            <Input
+              id="gig-dropoff-address"
+              className="flex-1 bg-input/50 text-muted-foreground"
+              value={fields.dropoffAddress}
+              readOnly
+              placeholder="Drop-off address"
+            />
+            <Button type="button" variant="outline" onClick={captureDropoffLocation} disabled={dropoffLocating}>
+              {dropoffLocating ? <LoaderCircle className="size-4 animate-spin" /> : <LocateFixed className="size-4" />}
+              Use current location
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isRouteGig && (
+        <DeliveryPayerField
+          payer={fields.deliveryPayer}
+          onPayerChange={(v) => setField("deliveryPayer", v)}
+          receiverName={fields.receiverName}
+          onReceiverNameChange={(v) => setField("receiverName", v)}
+          receiverPhone={fields.receiverPhone}
+          onReceiverPhoneChange={(v) => setField("receiverPhone", v)}
+        />
+      )}
     </div>
   );
 }

@@ -54,6 +54,13 @@ export interface Gig {
   // (empty on older gigs). Used by the search box.
   place: Record<string, string>;
   location: { lat: number; lng: number } | null;
+  // Pick-up → drop-off (see lib/gig-route.ts) — `location`/`address` above
+  // are always the PICK-UP point; these are the drop-off, present only on a
+  // route gig (delivery/errand skill) that has one set.
+  dropoffLocation: { lat: number; lng: number } | null;
+  dropoffAddress: string;
+  dropoffPlace: Record<string, string>;
+  routeDistanceKm: number | null;
   experienceLevel: string;
   requiredSkills: string[];
   /** Skill typed under "Other" (not in the library) — shown to every worker. */
@@ -311,6 +318,13 @@ function toGig(id: string, data: Record<string, unknown>, gigType: GigType): Gig
     address: (data.address as string) ?? "",
     place: placeOf(data.place),
     location: geo ? { lat: geo.latitude, lng: geo.longitude } : null,
+    dropoffLocation: (() => {
+      const d = data.dropoffLocation as GeoPoint | undefined;
+      return d ? { lat: d.latitude, lng: d.longitude } : null;
+    })(),
+    dropoffAddress: (data.dropoffAddress as string) ?? "",
+    dropoffPlace: placeOf(data.dropoffPlace),
+    routeDistanceKm: (data.routeDistanceKm as number | undefined) ?? null,
     experienceLevel: (data.experienceLevel as string) ?? "",
     // open_gigs stores an array (requiredSkills); offered_gigs stores one
     // skill as a plain string (skillRequired) — normalized to the same
