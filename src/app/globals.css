@@ -4,6 +4,12 @@
 
 @custom-variant dark (&:is([data-theme="dark"] *));
 
+/* Defines --font-mono the same way next/font's classes define the other
+   font variables (class on <html>), using the device's monospace font. */
+.font-mono-system {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
 :root {
   --mist: #F5F7FB;
   --paper: #FFFFFF;
@@ -49,9 +55,11 @@
   --success-tint: #E7F7EF;
   --success-text: #1F7A52;
 
-  /* --font-display / --font-body / --font-mono are supplied by next/font
+  /* --font-display / --font-body are supplied by next/font
      (see src/app/layout.tsx's `variable` options on <html>), not hardcoded
-     here — avoids loading @fontsource's separate CSS files through Turbopack. */
+     here — avoids loading @fontsource's separate CSS files through Turbopack.
+     Mono uses the device's own monospace font (no download): see
+     .font-mono-system at the top of this file, set on <html>. */
 
   /* shadcn/ui semantic tokens — aliased to the brand tokens above so they
      automatically follow the existing [data-theme] / prefers-color-scheme

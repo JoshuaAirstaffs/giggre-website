@@ -16,6 +16,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { docsInOrder } from "@/lib/batch-reads";
 import {
   createGigWithPrivateLocation,
   fetchExactLocation,
@@ -491,8 +492,9 @@ export async function fetchFavoriteWorkers(hostId: string): Promise<WorkerLookup
   const ids = ((hostSnap.data()?.favoriteWorkerIds as string[] | undefined) ?? []).filter((id) => id !== hostId);
   if (ids.length === 0) return [];
 
-  const docs = await Promise.all(ids.map((id) => getDoc(doc(db, "users", id))));
-  return docs.filter((d) => d.exists()).map((d) => toWorkerLookupResult(d.id, d.data()!));
+  // One query per 30 workers instead of one per worker.
+  const docs = await docsInOrder("users", ids);
+  return docs.map((d) => toWorkerLookupResult(d.id, d.data()));
 }
 
 // Mirrors _unfavorite in favorite_workers_sheet.dart — hosts can only add a

@@ -45,7 +45,7 @@ const spaceGrotesk = localFont({
   src: [
     { path: "./fonts/space-grotesk-latin-500-normal.woff2", weight: "500", style: "normal" },
     { path: "./fonts/space-grotesk-latin-600-normal.woff2", weight: "600", style: "normal" },
-    { path: "./fonts/space-grotesk-latin-700-normal.woff2", weight: "700", style: "normal" },
+    // No 700: only three headings asked for bold; they use 600.
   ],
   variable: "--font-display",
   display: "swap",
@@ -59,14 +59,8 @@ const inter = localFont({
   variable: "--font-body",
   display: "swap",
 });
-const jetbrainsMono = localFont({
-  src: [
-    { path: "./fonts/jetbrains-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/jetbrains-mono-latin-500-normal.woff2", weight: "500", style: "normal" },
-  ],
-  variable: "--font-mono",
-  display: "swap",
-});
+ // No web mono font: payment codes and gig IDs use the device's own
+// monospace (.font-mono-system in globals.css), saving two font downloads.
 
 const themeInitScript = `
 (function () {
@@ -104,7 +98,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`h-full antialiased ${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      className={`h-full antialiased ${spaceGrotesk.variable} ${inter.variable} font-mono-system`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >

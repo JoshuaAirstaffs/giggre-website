@@ -1,5 +1,6 @@
 import { arrayRemove, doc, getDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { docsInOrder } from "@/lib/batch-reads";
 
 export interface BlockedUser {
   uid: string;
@@ -28,8 +29,9 @@ export async function fetchBlockedUsers(uid: string): Promise<BlockedUser[]> {
   const ids = (snap.data()?.blockedUsers as string[] | undefined) ?? [];
   if (ids.length === 0) return [];
 
-  const docs = await Promise.all(ids.map((id) => getDoc(doc(db, "users", id))));
-  return docs.filter((d) => d.exists()).map((d) => toBlockedUser(d.id, d.data()!));
+  // One query per 30 people instead of one per person.
+  const docs = await docsInOrder("users", ids);
+  return docs.map((d) => toBlockedUser(d.id, d.data()));
 }
 
 // Mirrors the unblock action in blocked_users_screen.dart — writes only to

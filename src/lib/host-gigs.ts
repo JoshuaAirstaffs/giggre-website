@@ -19,6 +19,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { docsById } from "@/lib/batch-reads";
 import { fetchExactLocation, overlayExact, subscribeExactLocation } from "@/lib/gig-location-privacy";
 import type { ActionResult } from "@/lib/browse-gigs";
 import { fetchHostCompletedEntries, type GigTypeKey } from "@/lib/earnings";
@@ -462,10 +463,11 @@ async function buildHostGigDetail(
     [...workers, ...applicants].map((entry) => entry.workerId).filter((workerId) => !profileCache.has(workerId))
   );
   if (idsNeedingProfile.size > 0) {
+    // One query per 30 workers instead of one getDoc per worker.
+    const profiles = await docsById("users", idsNeedingProfile);
     await Promise.all(
       Array.from(idsNeedingProfile).map(async (workerId) => {
-        const userSnap = await getDoc(doc(db, "users", workerId));
-        const userData = userSnap.data();
+        const userData = profiles.get(workerId)?.data();
         // skillsXP (skill name -> level) is the source of truth once a
         // worker has any awarded skill; the plain `skills` name list is only
         // a fallback for accounts that predate skillsXP (same precedence as

@@ -89,15 +89,47 @@ function parse(id: string, d: Record<string, unknown>): TutorialVideo | null {
 }
 
 /** Every published, playable tutorial video, in the admin's order. */
+// The list changes rarely, so the browser keeps it for 30 minutes instead
+// of reading Firestore on every visit. A failed read falls back to an older
+// copy when there is one.
+const VIDEOS_CACHE_KEY = "giggre-tutorial-videos-v1";
+const VIDEOS_CACHE_MS = 30 * 60 * 1000;
+
+function readVideosCache(): { at: number; videos: TutorialVideo[] } | null {
+  try {
+    const raw = typeof window !== "undefined" ? localStorage.getItem(VIDEOS_CACHE_KEY) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; videos?: unknown };
+    return typeof parsed.at === "number" && Array.isArray(parsed.videos)
+      ? { at: parsed.at, videos: parsed.videos as TutorialVideo[] }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchTutorialVideos(): Promise<TutorialVideo[]> {
-  // Loaded lazily so a missing / bad Firebase config (e.g. no .env.local in
-  // local dev) only hides the videos instead of crashing the home page.
-  const { db } = await import("@/lib/firebase");
-  const snap = await getDocs(collection(db, "app_content", "tutorial_videos", "items"));
-  return snap.docs
-    .map((d) => parse(d.id, d.data()))
-    .filter((v): v is TutorialVideo => v != null)
-    .sort((a, b) => a.order - b.order);
+  const cached = readVideosCache();
+  if (cached && Date.now() - cached.at < VIDEOS_CACHE_MS) return cached.videos;
+  try {
+    // Loaded lazily so a missing / bad Firebase config (e.g. no .env.local in
+    // local dev) only hides the videos instead of crashing the home page.
+    const { db } = await import("@/lib/firebase");
+    const snap = await getDocs(collection(db, "app_content", "tutorial_videos", "items"));
+    const videos = snap.docs
+      .map((d) => parse(d.id, d.data()))
+      .filter((v): v is TutorialVideo => v != null)
+      .sort((a, b) => a.order - b.order);
+    try {
+      if (typeof window !== "undefined") {
+        localStorage.setItem(VIDEOS_CACHE_KEY, JSON.stringify({ at: Date.now(), videos }));
+      }
+    } catch {}
+    return videos;
+  } catch (e) {
+    if (cached) return cached.videos;
+    throw e;
+  }
 }
 
 /** The version a visitor sees: Tagalog in the Philippines when there is one. */

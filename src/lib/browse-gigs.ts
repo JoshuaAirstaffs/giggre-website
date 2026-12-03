@@ -21,6 +21,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { docsById } from "@/lib/batch-reads";
 import { fetchHostCompletedEntries } from "@/lib/earnings";
 import { ratingAverage, type RatingAggregate } from "@/lib/ratings";
 
@@ -641,12 +642,13 @@ export function subscribeAcceptedApplications(
       where("status", "in", ACTIVE_GIG_STATUSES)
     ),
     (snap) => {
-      Promise.all(
-        snap.docs.map(async (d) => {
+      // The gigs behind all accepted slots: one query per 30 gigs.
+      docsById("open_gigs", snap.docs.map((d) => d.data().gigId as string))
+        .then((gigs) =>
+        snap.docs.map((d) => {
           const slot = d.data();
           const gigId = slot.gigId as string;
-          const gigSnap = await getDoc(doc(db, "open_gigs", gigId));
-          const gigData = gigSnap.data();
+          const gigData = gigs.get(gigId)?.data();
           if (!gigData) return null;
           const app: AcceptedApplication = {
             gigId,
@@ -664,8 +666,7 @@ export function subscribeAcceptedApplications(
             workStartedAt: (slot.workStartedAt as Timestamp | undefined)?.toDate() ?? null,
           };
           return app;
-        })
-      )
+        }))
         .then((resolved) => {
           multiSlot = resolved.filter((a): a is AcceptedApplication => a !== null);
           multiReady = true;
