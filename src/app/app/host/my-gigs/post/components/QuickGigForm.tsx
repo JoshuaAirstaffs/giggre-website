@@ -10,6 +10,7 @@ import { useAppSelector } from "@/store/hooks";
 import { postQuickGig } from "@/lib/post-gig";
 import { consumePostAgainPrefill } from "@/lib/post-again";
 import { startAutoSearch } from "@/lib/quick-gig-matching";
+import { ensureRouteRulesLoaded, isRouteTaskType } from "@/lib/gig-route";
 import { useCommonGigFields } from "./useCommonGigFields";
 import { CommonGigDetails, CommonGigSchedule } from "./CommonGigFields";
 import { checkCustomTaskType, OTHER_TASK_TYPE, TaskTypeSelect } from "./TaskTypeSelect";
@@ -75,6 +76,9 @@ export default function QuickGigForm() {
     setLocation,
     locating,
     captureLocation,
+    setDropoffLocation,
+    dropoffLocating,
+    captureDropoffLocation,
     reset,
     validateCommon,
     checkContent,
@@ -93,8 +97,18 @@ export default function QuickGigForm() {
   const [taskTypeId, setTaskTypeId] = useState("");
   const [customTaskType, setCustomTaskType] = useState("");
   const [hasTaskTypes, setHasTaskTypes] = useState(false);
+  // Bumped once the admin-extensible route rules (Firestore skills/task
+  // types, see lib/gig-route.ts) finish loading, so isRouteTaskType picks up
+  // anything beyond the built-in GE/MD sub-category prefixes without needing
+  // another unrelated re-render first.
+  const [, setRouteRulesVersion] = useState(0);
+  const isRouteGig = isRouteTaskType(taskTypeId);
   const unsubscribeSearchRef = useRef<(() => void) | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    ensureRouteRulesLoaded().then(() => setRouteRulesVersion((v) => v + 1));
+  }, []);
 
   // "Post Again" from a past gig's detail page (see post-again.ts) — seeds
   // everything except schedule/location, which stay blank for the host to
@@ -244,6 +258,10 @@ export default function QuickGigForm() {
     const custom = taskTypeId === OTHER_TASK_TYPE ? checkCustomTaskType(customTaskType) : null;
     if (custom && "error" in custom) return toast.error(custom.error);
     const customTask = custom && "value" in custom ? custom.value : undefined;
+    if (isRouteGig && !fields.dropoffLocation) return toast.error("Add a drop-off point for this task type.");
+    if (isRouteGig && fields.deliveryPayer === "receiver" && !fields.receiverName.trim()) {
+      return toast.error("Add the receiver's name.");
+    }
     const contentError = await checkContent(customTask);
     if (contentError) return toast.error(contentError);
 
@@ -277,6 +295,12 @@ export default function QuickGigForm() {
         workerSlots: Number(fields.workerSlots),
         taskTypeId: taskTypeId && taskTypeId !== OTHER_TASK_TYPE ? taskTypeId : undefined,
         customTaskType: customTask,
+        dropoffLocation: isRouteGig ? fields.dropoffLocation : null,
+        dropoffAddress: isRouteGig ? fields.dropoffAddress.trim() : undefined,
+        dropoffPlace: isRouteGig ? fields.dropoffPlace : null,
+        deliveryPayer: isRouteGig ? fields.deliveryPayer : undefined,
+        receiverName: isRouteGig ? fields.receiverName.trim() : undefined,
+        receiverPhone: isRouteGig ? fields.receiverPhone.trim() : undefined,
       });
       toast.success("Gig Successfully Posted");
       setLastGigId(gigId);
@@ -319,6 +343,10 @@ export default function QuickGigForm() {
           locating={locating}
           captureLocation={captureLocation}
           allowAnytime={false}
+          isRouteGig={isRouteGig}
+          setDropoffLocation={setDropoffLocation}
+          dropoffLocating={dropoffLocating}
+          captureDropoffLocation={captureDropoffLocation}
         />
       </div>
       <Button

@@ -23,6 +23,7 @@ import {
   updateGigWithPrivateLocation,
 } from "@/lib/gig-location-privacy";
 import { ratingAverage, type RatingAggregate } from "@/lib/ratings";
+import { routeDistanceKm, type DeliveryPayer } from "@/lib/gig-route";
 
 // Mirrors the host app's gig-posting flow — see
 // giggre_app/lib/features/gig_host/models/{quick,open,offered}_gig_model.dart
@@ -78,6 +79,63 @@ export interface CommonGigInput {
   // Optional: omitted entirely from the write when the host leaves it
   // blank, rather than writing 0/null.
   workDurationHours?: number;
+  // Pick-up → drop-off (see lib/gig-route.ts) — bolted on as extra optional
+  // fields rather than part of any gig type's own schema, same as the app.
+  // `location`/`address` above are always the PICK-UP point; these are the
+  // drop-off. Present only on a route gig (delivery/errand skill or task
+  // type) that actually has a drop-off set.
+  dropoffLocation?: GigLocation | null;
+  dropoffAddress?: string;
+  dropoffPlace?: GigPlace | null;
+  deliveryPayer?: DeliveryPayer;
+  receiverName?: string;
+  receiverPhone?: string;
+}
+
+// Fields to write for a gig's drop-off + "who pays" — mirrors gig_route.dart's
+// routeFields/deliveryPaymentFields exactly. With a drop-off: the route
+// fields plus the payer (and receiver details when they pay). Without one:
+// nothing on create, or FieldValue.delete() on every one of those fields on
+// edit — so switching a gig away from a route skill doesn't leave a stale
+// drop-off/payer behind.
+function routeFields(
+  input: Pick<CommonGigInput, "location" | "dropoffLocation" | "dropoffAddress" | "dropoffPlace" | "deliveryPayer" | "receiverName" | "receiverPhone">,
+  isEdit: boolean
+) {
+  if (!input.dropoffLocation) {
+    return isEdit
+      ? {
+          dropoffLocation: deleteField(),
+          dropoffAddress: deleteField(),
+          dropoffPlace: deleteField(),
+          routeDistanceKm: deleteField(),
+          deliveryPayer: deleteField(),
+          receiverName: deleteField(),
+          receiverPhone: deleteField(),
+        }
+      : {};
+  }
+  const payer = input.deliveryPayer ?? "host";
+  const receiverPhone = (input.receiverPhone ?? "").trim();
+  return {
+    dropoffLocation: new GeoPoint(input.dropoffLocation.lat, input.dropoffLocation.lng),
+    dropoffAddress: input.dropoffAddress ?? "",
+    ...(input.dropoffPlace && Object.keys(input.dropoffPlace).length > 0
+      ? { dropoffPlace: input.dropoffPlace }
+      : isEdit
+        ? { dropoffPlace: deleteField() }
+        : {}),
+    routeDistanceKm: routeDistanceKm(input.location, input.dropoffLocation),
+    deliveryPayer: payer,
+    ...(payer === "receiver"
+      ? {
+          receiverName: (input.receiverName ?? "").trim(),
+          ...(receiverPhone ? { receiverPhone } : isEdit ? { receiverPhone: deleteField() } : {}),
+        }
+      : isEdit
+        ? { receiverName: deleteField(), receiverPhone: deleteField() }
+        : {}),
+  };
 }
 
 function commonGigFields(input: CommonGigInput) {
@@ -105,6 +163,7 @@ function commonGigFields(input: CommonGigInput) {
     ...(!input.taskTypeId && input.customTaskType ? { customTaskType: input.customTaskType } : {}),
     ...(input.customSkill ? { customSkill: true } : {}),
     ...(input.images?.length ? { images: input.images } : {}),
+    ...routeFields(input, false),
   };
 }
 
@@ -220,6 +279,7 @@ function commonGigUpdateFields(input: Omit<CommonGigInput, "workerSlots">) {
     payType: input.payType,
     hourlyRate: input.hourlyRate,
     ...(input.workDurationHours !== undefined ? { workDurationHours: input.workDurationHours } : {}),
+    ...routeFields(input, true),
   };
 }
 
@@ -285,6 +345,12 @@ export interface EditGigData {
   address: string;
   place?: GigPlace | null;
   scheduledDate: Date | null;
+  dropoffLocation?: GigLocation | null;
+  dropoffAddress?: string;
+  dropoffPlace?: GigPlace | null;
+  deliveryPayer?: DeliveryPayer;
+  receiverName?: string;
+  receiverPhone?: string;
   // Display-only summary of who an offered gig is going to — editing never
   // changes recipients, so there's nothing richer (photo/rating/etc.) to
   // reconstruct here, just enough to show the host who it's for.
@@ -305,6 +371,7 @@ export async function fetchGigForEdit(gigType: "open" | "offered", gigId: string
   // The host edits the exact location, not the public ~1 km one.
   const data = overlayExact(snap.data(), await fetchExactLocation(EDIT_GIG_COLLECTIONS[gigType], gigId));
   const geo = data.location as GeoPoint | undefined;
+  const dropoffGeo = data.dropoffLocation as GeoPoint | undefined;
 
   let recipientNames: string[] | undefined;
   if (gigType === "offered") {
@@ -336,6 +403,12 @@ export async function fetchGigForEdit(gigType: "open" | "offered", gigId: string
     address: (data.address as string) ?? "",
     place: (data.place as GigPlace | undefined) ?? null,
     scheduledDate: (data.scheduledDate as Timestamp | undefined)?.toDate() ?? null,
+    dropoffLocation: dropoffGeo ? { lat: dropoffGeo.latitude, lng: dropoffGeo.longitude } : null,
+    dropoffAddress: (data.dropoffAddress as string) ?? "",
+    dropoffPlace: (data.dropoffPlace as GigPlace | undefined) ?? null,
+    deliveryPayer: (data.deliveryPayer as DeliveryPayer | undefined) ?? "host",
+    receiverName: (data.receiverName as string) ?? "",
+    receiverPhone: (data.receiverPhone as string) ?? "",
     recipientNames,
   };
 }

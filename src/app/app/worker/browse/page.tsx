@@ -1359,7 +1359,7 @@ const Browse = () => {
 
                                 <div>
                                     {/* Not accepted yet: only the general area (city, province) and an approximate map. */}
-                                    <SectionLabel icon={MapIcon}>Area</SectionLabel>
+                                    <SectionLabel icon={MapIcon}>{selectedGig.dropoffLocation ? "Pick-up area" : "Area"}</SectionLabel>
                                     <p className="mt-1 text-sm text-ink">{gigAreaOrHidden(selectedGig.address, selectedGig.place)}</p>
                                     <p className="text-xs text-muted">Exact address shown once you&apos;re accepted</p>
                                     {selectedGig.location && (
@@ -1373,6 +1373,26 @@ const Browse = () => {
                                         </a>
                                     )}
                                 </div>
+
+                                {selectedGig.dropoffLocation && (
+                                    <>
+                                    <Separator />
+                                    <div>
+                                        <SectionLabel icon={Flag}>
+                                            Drop-off area{selectedGig.routeDistanceKm != null && ` · ${selectedGig.routeDistanceKm.toFixed(1)} km`}
+                                        </SectionLabel>
+                                        <p className="mt-1 text-sm text-ink">{gigAreaOrHidden(selectedGig.dropoffAddress, selectedGig.dropoffPlace)}</p>
+                                        <a
+                                            href={`https://www.google.com/maps?q=${approximateCoords(selectedGig.dropoffLocation.lat, selectedGig.dropoffLocation.lng).lat},${approximateCoords(selectedGig.dropoffLocation.lat, selectedGig.dropoffLocation.lng).lng}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="mt-1 inline-block text-sm text-worker hover:underline"
+                                        >
+                                            See area on map
+                                        </a>
+                                    </div>
+                                    </>
+                                )}
 
                                 {selectedGig.requiredSkills.length > 0 && (
                                     <>

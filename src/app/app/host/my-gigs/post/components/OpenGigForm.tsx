@@ -20,6 +20,7 @@ import {
   type EditGigData,
   type ExperienceLevel,
 } from "@/lib/post-gig";
+import { ensureRouteRulesLoaded, isRouteSkill } from "@/lib/gig-route";
 import { useCommonGigFields } from "./useCommonGigFields";
 import { CommonGigDetails, CommonGigSchedule } from "./CommonGigFields";
 
@@ -36,6 +37,9 @@ export default function OpenGigForm({ editGig }: OpenGigFormProps) {
     setLocation,
     locating,
     captureLocation,
+    setDropoffLocation,
+    dropoffLocating,
+    captureDropoffLocation,
     reset,
     seedFields,
     validateCommon,
@@ -58,6 +62,16 @@ export default function OpenGigForm({ editGig }: OpenGigFormProps) {
   // Gig photos (optional, up to 5) — uploaded when the gig is posted.
   const [photos, setPhotos] = useState<File[]>([]);
   const [lastGigId, setLastGigId] = useState<string | null>(null);
+  // Bumped once the admin-extensible route rules (Firestore skills/task
+  // types, see lib/gig-route.ts) finish loading, so isRouteSkill picks up
+  // anything beyond the built-in name list without needing another
+  // unrelated re-render first.
+  const [, setRouteRulesVersion] = useState(0);
+  const isRouteGig = isRouteSkill(requiredSkill);
+
+  useEffect(() => {
+    ensureRouteRulesLoaded().then(() => setRouteRulesVersion((v) => v + 1));
+  }, []);
 
   // Seeds every field from the gig being edited — the parent page keys this
   // component by editGig?.gigId (same remount-on-resolve pattern post/page.tsx
@@ -114,6 +128,10 @@ export default function OpenGigForm({ editGig }: OpenGigFormProps) {
     const custom = !editGig && taskTypeId === OTHER_TASK_TYPE ? checkCustomTaskType(customTaskType) : null;
     if (custom && "error" in custom) return toast.error(custom.error);
     const customTask = custom && "value" in custom ? custom.value : undefined;
+    if (isRouteGig && !fields.dropoffLocation) return toast.error("Add a drop-off point for this skill.");
+    if (isRouteGig && fields.deliveryPayer === "receiver" && !fields.receiverName.trim()) {
+      return toast.error("Add the receiver's name.");
+    }
     const contentError = await checkContent(customTask);
     if (contentError) return toast.error(contentError);
 
@@ -149,6 +167,12 @@ export default function OpenGigForm({ editGig }: OpenGigFormProps) {
         customSkill: isCustomSkill(requiredSkill, skills),
         taskTypeId: taskTypeId && taskTypeId !== OTHER_TASK_TYPE ? taskTypeId : undefined,
         customTaskType: customTask,
+        dropoffLocation: isRouteGig ? fields.dropoffLocation : null,
+        dropoffAddress: isRouteGig ? fields.dropoffAddress.trim() : undefined,
+        dropoffPlace: isRouteGig ? fields.dropoffPlace : null,
+        deliveryPayer: isRouteGig ? fields.deliveryPayer : undefined,
+        receiverName: isRouteGig ? fields.receiverName.trim() : undefined,
+        receiverPhone: isRouteGig ? fields.receiverPhone.trim() : undefined,
       };
       if (editGig) {
         await updateOpenGig(editGig.gigId, input);
@@ -214,6 +238,10 @@ export default function OpenGigForm({ editGig }: OpenGigFormProps) {
           setLocation={setLocation}
           locating={locating}
           captureLocation={captureLocation}
+          isRouteGig={isRouteGig}
+          setDropoffLocation={setDropoffLocation}
+          dropoffLocating={dropoffLocating}
+          captureDropoffLocation={captureDropoffLocation}
         />
       </div>
 

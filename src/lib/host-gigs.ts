@@ -24,6 +24,7 @@ import type { ActionResult } from "@/lib/browse-gigs";
 import { fetchHostCompletedEntries, type GigTypeKey } from "@/lib/earnings";
 import { hourlyPayAmount } from "@/lib/gig-format";
 import { ratingAverage, submitRating, type RatingAggregate } from "@/lib/ratings";
+import type { DeliveryPayer } from "@/lib/gig-route";
 
 export const HOST_GIG_COLLECTIONS: Record<GigTypeKey, string> = {
   quick: "quick_gigs",
@@ -282,6 +283,15 @@ export interface HostGigDetail extends HostGig {
   /** Photos attached when posting (download URLs). */
   images: string[];
   location: { lat: number; lng: number } | null;
+  // Pick-up → drop-off (see lib/gig-route.ts) — `location`/`address` above
+  // are always the PICK-UP point; these are the drop-off, present only on a
+  // route gig (delivery/errand skill or task type) that has one set.
+  dropoffLocation: { lat: number; lng: number } | null;
+  dropoffAddress: string;
+  routeDistanceKm: number | null;
+  deliveryPayer: DeliveryPayer | null;
+  receiverName: string;
+  receiverPhone: string;
   ratePerSlot: number;
   slotsCompleted: number;
   // Decorative only — never read by any pay calculation. See the field
@@ -567,6 +577,15 @@ async function buildHostGigDetail(
     description: (data.description as string) ?? "",
     images: Array.isArray(data.images) ? (data.images as unknown[]).filter((u): u is string => typeof u === "string") : [],
     location: geo ? { lat: geo.latitude, lng: geo.longitude } : null,
+    dropoffLocation: (() => {
+      const d = data.dropoffLocation as GeoPoint | undefined;
+      return d ? { lat: d.latitude, lng: d.longitude } : null;
+    })(),
+    dropoffAddress: (data.dropoffAddress as string) ?? "",
+    routeDistanceKm: (data.routeDistanceKm as number | undefined) ?? null,
+    deliveryPayer: (data.deliveryPayer as DeliveryPayer | undefined) ?? null,
+    receiverName: (data.receiverName as string) ?? "",
+    receiverPhone: (data.receiverPhone as string) ?? "",
     ratePerSlot: (data.ratePerSlot as number | undefined) ?? (data.budget as number | undefined) ?? 0,
     slotsCompleted,
     workDurationHours: data.workDurationHours as number | undefined,
