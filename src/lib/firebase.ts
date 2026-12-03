@@ -10,6 +10,8 @@ const prodFirebaseConfig = {
   storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET!,
   messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID!,
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID!,
+  // Google Analytics 4 — only started after cookie consent (lib/analytics.ts).
+  measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
 // simpleproject-8ff7a — toggled via `npm run dev:dev` / `npm run dev:prod`

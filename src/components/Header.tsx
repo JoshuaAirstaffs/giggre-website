@@ -35,12 +35,12 @@ export default function Header() {
           >
             Log in
           </Link>
-          <a
-            href="#download"
+          <Link
+            href="/#download"
             className="rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper transition-transform hover:scale-[1.03] active:scale-[0.98]"
           >
             Get the app
-          </a>
+          </Link>
         </div>
       </div>
     </motion.header>

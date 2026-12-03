@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { CookieSettingsButton } from "./CookieConsent";
 import Image from "next/image";
 
 export default function Footer() {
@@ -22,10 +24,10 @@ export default function Footer() {
             Product
           </p>
           <ul className="mt-3 space-y-2 text-sm text-muted">
-            <li><a href="#how-it-works" className="hover:text-ink">How it works</a></li>
+            <li><Link href="/#how-it-works" className="hover:text-ink">How it works</Link></li>
             <li><a href="/tutorials" className="hover:text-ink">Video tutorials</a></li>
-            <li><a href="#local" className="hover:text-ink">Why hyperlocal</a></li>
-            <li><a href="#download" className="hover:text-ink">Download</a></li>
+            <li><Link href="/#local" className="hover:text-ink">Why hyperlocal</Link></li>
+            <li><Link href="/#download" className="hover:text-ink">Download</Link></li>
           </ul>
         </div>
 
@@ -37,6 +39,7 @@ export default function Footer() {
             <li><a href="/privacy-policy" className="hover:text-ink">Privacy policy</a></li>
             <li><a href="/terms" className="hover:text-ink">Terms of service</a></li>
             <li><a href="/delete-account" className="hover:text-ink">Delete your account</a></li>
+            <li><CookieSettingsButton className="hover:text-ink" /></li>
           </ul>
         </div>
 

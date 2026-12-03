@@ -5,11 +5,30 @@ import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import ReduxProvider from "@/store/ReduxProvider";
+import CookieConsent from "@/components/CookieConsent";
+
+const SITE_DESCRIPTION =
+  "Giggre connects hosts who need a hand with workers nearby who can help — same block, same day.";
 
 export const metadata: Metadata = {
+  // Absolute base for share-preview URLs. The image itself is
+  // ./opengraph-image.png (and ./twitter-image.png), which Next.js picks up
+  // for every page automatically.
+  metadataBase: new URL("https://giggre.com"),
   title: "Giggre — gigs on your block",
-  description:
-    "Giggre connects hosts who need a hand with workers nearby who can help — same block, same day.",
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "Giggre",
+    url: "https://giggre.com",
+    title: "Giggre — gigs on your block",
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Giggre — gigs on your block",
+    description: SITE_DESCRIPTION,
+  },
 };
 
 // Self-hosted from the .woff2 files in ./fonts (copied from the
@@ -101,6 +120,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ReduxProvider>
           <TooltipProvider>{children}</TooltipProvider>
           <Toaster position="top-center" />
+          <CookieConsent />
         </ReduxProvider>
       </body>
     </html>
