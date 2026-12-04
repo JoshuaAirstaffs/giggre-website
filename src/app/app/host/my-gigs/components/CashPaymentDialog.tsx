@@ -29,6 +29,7 @@ import { salary } from "@/lib/gig-format";
 import {
   confirmCashPayment,
   confirmPaymentManually,
+  confirmReceiverPaysDelivery,
   payableAmountForWorker,
   rateWorker,
   type HostGigDetail,
@@ -36,6 +37,7 @@ import {
 } from "@/lib/host-gigs";
 import { RATING_COMMENT_MAX_LENGTH, WORKER_RATING_TAGS } from "@/lib/ratings";
 import { useAppSelector } from "@/store/hooks";
+import { GigPhotos } from "@/app/app/host/my-gigs/post/components/GigPhotosInput";
 
 // Mirrors the host's payment flow in the Flutter app: PaymentSelectionSheet
 // (cash-only today, with its manual amount-override editor) -> its "Confirm
@@ -83,6 +85,12 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
   const [comment, setComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
   const open = gig !== null && worker !== null;
+  // Route gig where the receiver (not the host) pays the worker cash — see
+  // gig_detail_sheet.dart's _confirmReceiverPaysDelivery. No method choice
+  // (always cash, paid by someone else) and no code: the worker's own
+  // device confirms with a plain "Cash received" tap, so this skips
+  // straight to a single confirm step, then rating.
+  const isReceiverPays = gig?.deliveryPayer === "receiver";
 
   useEffect(() => {
     if (!open) return;
@@ -90,7 +98,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
     // to it. Re-viewing an already-generated code is handled by the separate
     // ViewPaymentCodeDialog instead, so this always starts a fresh flow.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStep("method");
+    setStep(isReceiverPays ? "confirm" : "method");
     setPaymentCode(null);
     setEditingAmount(false);
     setOverrideAmount(null);
@@ -100,7 +108,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
     setSelectedStars(0);
     setSelectedTags([]);
     setComment("");
-  }, [gig?.id, worker?.workerId, open]);
+  }, [gig?.id, worker?.workerId, open, isReceiverPays]);
 
   // The worker confirming receipt (mobile-only for now) flips their status
   // past 'payment' — move straight to rating them once that happens while
@@ -163,6 +171,18 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
     if (!gig || !worker) return;
     setConfirming(true);
     try {
+      if (isReceiverPays) {
+        // No code to show — the worker's own device confirms with a plain
+        // "Cash received" tap, so the host's part ends right here, same as
+        // the app going straight to its celebration + rating.
+        const result = await confirmReceiverPaysDelivery(gig, worker);
+        if (result.ok) {
+          setStep("rating");
+        } else {
+          toast.error(result.reason);
+        }
+        return;
+      }
       const result = await confirmCashPayment(
         gig,
         worker,
@@ -179,7 +199,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
     } catch (err) {
       console.error("Failed to confirm cash payment:", err);
       toast.error("Couldn't confirm this payment. Please try again.");
-      setStep("method");
+      if (!isReceiverPays) setStep("method");
     } finally {
       setConfirming(false);
     }
@@ -209,6 +229,8 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
 
   const effectiveAmount = gig && worker ? (overrideAmount ?? payableAmountForWorker(gig, worker)) : 0;
   const amount = gig ? salary(gig.currencyCode, effectiveAmount) : "";
+  // Mirrors DeliveryPayment.payerLabel in delivery_payment.dart.
+  const payerLabel = gig?.receiverName?.trim() || "the receiver";
 
   return (
     <>
@@ -296,21 +318,53 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
       <AlertDialog
         open={open && step === "confirm"}
         onOpenChange={(next) => {
-          if (!next && !confirming) setStep("method");
+          if (next || confirming) return;
+          // Receiver-pays has no "method" step to fall back to (it's always
+          // cash, paid by someone else) — closing out of it here (Escape,
+          // clicking outside) should just close the dialog, same as the
+          // explicit Cancel button above.
+          if (isReceiverPays) onOpenChange(false);
+          else setStep("method");
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm Cash Payment</AlertDialogTitle>
-            <AlertDialogDescription>
-              Please confirm you have received the cash payment from the gig worker and the gig is complete.
-            </AlertDialogDescription>
+            {isReceiverPays ? (
+              <>
+                <AlertDialogTitle>Confirm the delivery?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Check the drop-off photo first. After you confirm, {worker?.workerName} collects the cash and marks
+                  it as received. No payment code needed.
+                </AlertDialogDescription>
+              </>
+            ) : (
+              <>
+                <AlertDialogTitle>Confirm Cash Payment</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Please confirm you have received the cash payment from the gig worker and the gig is complete.
+                </AlertDialogDescription>
+              </>
+            )}
           </AlertDialogHeader>
+          {isReceiverPays && worker?.dropoffPhotoUrl && (
+            <GigPhotos urls={[worker.dropoffPhotoUrl]} size="sm" />
+          )}
           <div className="rounded-lg bg-secondary px-3 py-2 text-center text-sm font-medium text-ink">
-            {amount} · Cash
+            {amount}
+            {isReceiverPays ? (
+              <span className="block text-xs font-normal text-muted">
+                {payerLabel} pays {worker?.workerName} in cash
+              </span>
+            ) : (
+              " · Cash"
+            )}
           </div>
           <AlertDialogFooter>
-            <Button variant="outline" disabled={confirming} onClick={() => setStep("method")}>
+            <Button
+              variant="outline"
+              disabled={confirming}
+              onClick={() => (isReceiverPays ? onOpenChange(false) : setStep("method"))}
+            >
               Cancel
             </Button>
             <Button
@@ -318,7 +372,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
               onClick={handleConfirmCash}
               className="bg-(--success-start) text-white hover:bg-(--success-end)"
             >
-              {confirming ? "Confirming…" : "Confirm"}
+              {confirming ? "Confirming…" : isReceiverPays ? "Confirm delivery" : "Confirm"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

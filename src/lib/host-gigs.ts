@@ -220,11 +220,21 @@ export interface HostGigWorkerEntry {
   // working_ui.dart) — lets the host see the same live elapsed-time timer
   // the worker sees on their own device, computed as now - workStartedAt.
   workStartedAt: Date | null;
-  // Written by the worker's device only while status is 'navigating' (see
-  // working_ui.dart's Geolocator stream) — stops updating (but isn't
-  // cleared) the moment they arrive, so this is only meaningful to render
-  // while status is still 'navigating'.
+  // Written by the worker's device only while actually travelling (see
+  // working_ui.dart's `_isTravelling`/Geolocator stream): status
+  // 'navigating', or 'working' on a route gig's drop-off leg. Stops
+  // updating (but isn't cleared) once that leg ends, so this is only
+  // meaningful to render during one of those two states.
   workerLocation: { lat: number; lng: number } | null;
+  // Mandatory proof photos on a route gig (see lib/gig-route.ts) — written
+  // by the worker's device at the arrived->working and working->task_complete
+  // transitions (DeliveryPhotoService/working_ui.dart). Upload is
+  // fire-and-forget on the worker's side, so a photo can briefly be
+  // "uploading" before the URL exists; absent entirely on a non-route gig.
+  pickupPhotoUrl: string | null;
+  pickupPhotoStatus: string | null;
+  dropoffPhotoUrl: string | null;
+  dropoffPhotoStatus: string | null;
   // Set by confirmCashPayment once the host confirms cash was handed over
   // (status flips to 'payment') — lets the host re-open the QR/code screen
   // if they close it before the worker confirms, without generating a new
@@ -406,6 +416,10 @@ async function buildHostGigDetail(
       workerLocation: toLatLng(wd.workerLocation as GeoPoint | undefined),
       paymentCode: (wd.paymentCode as string | undefined) ?? null,
       durationSeconds: (wd.durationSeconds as number | undefined) ?? null,
+      pickupPhotoUrl: (wd.pickupPhotoUrl as string | undefined) ?? null,
+      pickupPhotoStatus: (wd.pickupPhotoStatus as string | undefined) ?? null,
+      dropoffPhotoUrl: (wd.dropoffPhotoUrl as string | undefined) ?? null,
+      dropoffPhotoStatus: (wd.dropoffPhotoStatus as string | undefined) ?? null,
       isVerified: false,
       ratingAsWorker: 0,
       ratingCount: 0,
@@ -434,6 +448,10 @@ async function buildHostGigDetail(
           workerLocation: toLatLng(data.workerLocation as GeoPoint | undefined),
           paymentCode: (data.paymentCode as string | undefined) ?? null,
           durationSeconds: (data.durationSeconds as number | undefined) ?? null,
+          pickupPhotoUrl: (data.pickupPhotoUrl as string | undefined) ?? null,
+          pickupPhotoStatus: (data.pickupPhotoStatus as string | undefined) ?? null,
+          dropoffPhotoUrl: (data.dropoffPhotoUrl as string | undefined) ?? null,
+          dropoffPhotoStatus: (data.dropoffPhotoStatus as string | undefined) ?? null,
           isVerified: false,
           ratingAsWorker: 0,
           ratingCount: 0,
@@ -1072,6 +1090,41 @@ export async function confirmCashPayment(
     return { ok: true, paymentCode };
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : "Couldn't confirm this payment." };
+  }
+}
+
+// Mirrors gig_detail_sheet.dart's _confirmReceiverPaysDelivery exactly — a
+// route gig whose "who pays" is the receiver, not the host (see
+// deliveryPayer on HostGigDetail). No payment code: the receiver pays the
+// worker cash directly at the drop-off, so the worker's own device confirms
+// receipt with a simple "Cash received" tap instead of entering a code the
+// host would otherwise have to hand them. The host's part ends at this one
+// write — there's nothing further for them to confirm afterward.
+export async function confirmReceiverPaysDelivery(
+  gig: HostGigDetail,
+  worker: HostGigWorkerEntry
+): Promise<ActionResult> {
+  const collectionName = HOST_GIG_COLLECTIONS[gig.gigType];
+  const targetRef =
+    gig.workerSlots > 1
+      ? doc(db, collectionName, gig.id, "workers", worker.workerId)
+      : doc(db, collectionName, gig.id);
+  const finalAmount = payableAmountForWorker(gig, worker);
+
+  try {
+    await Promise.all([
+      updateDoc(targetRef, {
+        status: "payment",
+        paymentMethod: "cash",
+        paidBy: "receiver",
+        paymentInitiatedAt: serverTimestamp(),
+        finalAmount,
+      }),
+      updateDoc(doc(db, "users", worker.workerId), { slot: "AVAILABLE" }),
+    ]);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : "Couldn't confirm this delivery." };
   }
 }
 

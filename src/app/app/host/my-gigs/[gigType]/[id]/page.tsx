@@ -88,12 +88,63 @@ function formatStatus(status: string) {
   return capitalize(status.replace(/_/g, " "));
 }
 
+// Same 6-state progress machine as any other gig (navigating -> arrived ->
+// working -> task_complete -> payment -> completed) — a route gig just
+// relabels it, mirroring active_gig_step.dart's kStepLabelsDelivery exactly,
+// since "working" means "picked up, now heading to the drop-off" there.
+const ROUTE_STATUS_LABELS: Record<string, string> = {
+  navigating: "To Pick-up",
+  arrived: "At Pick-up",
+  working: "Delivering",
+  task_complete: "Delivered",
+  payment: "Getting Paid",
+  completed: "Completed",
+};
+
+function formatWorkerStatus(status: string, isRouteGig: boolean): string {
+  if (isRouteGig && status in ROUTE_STATUS_LABELS) return ROUTE_STATUS_LABELS[status];
+  return formatStatus(status);
+}
+
 function isGigType(value: string): value is GigTypeKey {
   return value === "quick" || value === "open" || value === "offered";
 }
 
 function initials(name: string) {
   return name.trim().slice(0, 2).toUpperCase() || "?";
+}
+
+// Worker/applicant skill lists can run long — caps the row at 5, with the
+// gig's own required skill(s) (requiredSkills for Open, skillRequired for
+// Offered) sorted first so the relevant match is never the one hidden
+// behind "+N".
+const MAX_VISIBLE_SKILLS = 5;
+
+function SkillBadges({ skills, gig }: { skills: string[]; gig: HostGigDetail }) {
+  if (skills.length === 0) return null;
+  const required = new Set(
+    [...(gig.requiredSkills ?? []), gig.skillRequired].filter((s): s is string => !!s).map((s) => s.toLowerCase())
+  );
+  const ordered =
+    required.size === 0
+      ? skills
+      : [...skills].sort((a, b) => Number(required.has(b.toLowerCase())) - Number(required.has(a.toLowerCase())));
+  const shown = ordered.slice(0, MAX_VISIBLE_SKILLS);
+  const extra = ordered.length - shown.length;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {shown.map((skill) => (
+        <Badge key={skill} variant="secondary" className="text-xs">
+          {skill}
+        </Badge>
+      ))}
+      {extra > 0 && (
+        <Badge variant="secondary" className="text-xs text-muted">
+          +{extra}
+        </Badge>
+      )}
+    </div>
+  );
 }
 
 function SectionLabel({ icon: Icon, children }: { icon: typeof User; children: React.ReactNode }) {
@@ -412,7 +463,17 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
     prevWorkerStatusesRef.current = new Map(gig.workers.map((w) => [w.workerId, w.status]));
   }, [gig]);
 
-  const navigatingWorkers = gig?.workers.filter((w) => w.status === "navigating" && w.workerLocation) ?? [];
+  // Mirrors working_ui.dart's `_isTravelling`: the worker's device only pings
+  // workerLocation while actually navigating — either toward the gig itself
+  // (status "navigating"), or, on a route gig, toward the drop-off once
+  // they've picked up (status "working" with a drop-off set). Any other
+  // status (arrived, task_complete, payment, completed, or "working" on a
+  // non-route gig) means the last-written location is just stale, so the
+  // map hides rather than show a frozen pin as if it were still live.
+  const trackableWorkers =
+    gig?.workers.filter(
+      (w) => w.workerLocation && (w.status === "navigating" || (w.status === "working" && gig.dropoffLocation != null))
+    ) ?? [];
 
   return (
     <JoshDiv>
@@ -562,16 +623,19 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                   )}
                 </CardHeader>
                 <CardContent className="mt-3 space-y-2 p-0">
-                  {navigatingWorkers.length > 0 && gig.location && (
+                  {trackableWorkers.length > 0 && gig.location && (
                     <div className="mb-3">
                       <WorkerTrackingMap
-                        workers={navigatingWorkers.map((w) => ({
+                        workers={trackableWorkers.map((w) => ({
                           workerId: w.workerId,
                           workerName: w.workerName,
                           location: w.workerLocation!,
                           photoUrl: w.photoUrl,
+                          // On the drop-off leg (working + a drop-off set),
+                          // this worker is heading there, not back to the
+                          // gig's own location — see trackableWorkers above.
+                          destination: w.status === "working" && gig.dropoffLocation ? gig.dropoffLocation : gig.location!,
                         }))}
-                        destination={gig.location}
                       />
                     </div>
                   )}
@@ -610,15 +674,7 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                       </BadgeCheck>
                                     )}
                                   </span>
-                                  {w.skills.length > 0 && (
-                                    <div className="mt-0.5 flex flex-wrap gap-1">
-                                      {w.skills.map((skill) => (
-                                        <Badge key={skill} variant="secondary" className="text-xs">
-                                          {skill}
-                                        </Badge>
-                                      ))}
-                                    </div>
-                                  )}
+                                  <SkillBadges skills={w.skills} gig={gig} />
                                 </div>
                               </div>
                               <div className="flex shrink-0 items-center gap-1.5">
@@ -636,7 +692,7 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     const StatusIcon = WORKER_STATUS_ICONS[w.status];
                                     return StatusIcon && <StatusIcon />;
                                   })()}
-                                  {formatStatus(w.status)}
+                                  {formatWorkerStatus(w.status, gig.dropoffLocation != null)}
                                 </Badge>
                                 <ChevronDown
                                   className={`size-4 shrink-0 text-muted transition-transform ${expanded ? "rotate-180" : ""}`}
@@ -662,6 +718,34 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     ))}
                                   </div>
                                 )}
+                                {gig.dropoffLocation && (w.pickupPhotoUrl || w.pickupPhotoStatus || w.dropoffPhotoUrl || w.dropoffPhotoStatus) && (
+                                  <div className="mt-2 flex gap-4 border-t border-hairline pt-2">
+                                    {(w.pickupPhotoUrl || w.pickupPhotoStatus) && (
+                                      <div className="flex-1">
+                                        <p className="text-xs text-muted">Pick-up photo</p>
+                                        {w.pickupPhotoUrl ? (
+                                          <GigPhotos urls={[w.pickupPhotoUrl]} size="sm" />
+                                        ) : (
+                                          <p className="text-xs text-muted italic">
+                                            {w.pickupPhotoStatus === "failed" ? "Upload failed" : "Uploading…"}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                    {(w.dropoffPhotoUrl || w.dropoffPhotoStatus) && (
+                                      <div className="flex-1">
+                                        <p className="text-xs text-muted">Drop-off photo</p>
+                                        {w.dropoffPhotoUrl ? (
+                                          <GigPhotos urls={[w.dropoffPhotoUrl]} size="sm" />
+                                        ) : (
+                                          <p className="text-xs text-muted italic">
+                                            {w.dropoffPhotoStatus === "failed" ? "Upload failed" : "Uploading…"}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                                 {w.durationSeconds != null && (
                                   <div className="mt-2 grid grid-cols-2 gap-3 border-t border-hairline pt-2">
                                     <div>
@@ -678,6 +762,13 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                 )}
                                 {w.status === "task_complete" && (
                                   <div className="mt-2 border-t border-hairline pt-2">
+                                    {gig.deliveryPayer === "receiver" && (
+                                      <p className="mb-2 text-xs text-muted">
+                                        Item delivered. Check the drop-off photo, then confirm the delivery.{" "}
+                                        {gig.receiverName?.trim() || "The receiver"} pays {w.workerName}{" "}
+                                        {salary(gig.currencyCode, payableAmountForWorker(gig, w))} cash.
+                                      </p>
+                                    )}
                                     <Button
                                       size="sm"
                                       onClick={() => setPaymentTarget(w)}
@@ -692,6 +783,15 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     <Button size="sm" variant="outline" onClick={() => setViewCodeTarget(w)}>
                                       Show Payment Code
                                     </Button>
+                                  </div>
+                                )}
+                                {w.status === "payment" && !w.paymentCode && gig.deliveryPayer === "receiver" && (
+                                  <div className="mt-2 border-t border-hairline pt-2">
+                                    <p className="text-xs text-muted">
+                                      Waiting for the cash — {w.workerName} is collecting{" "}
+                                      {salary(gig.currencyCode, payableAmountForWorker(gig, w))} from{" "}
+                                      {gig.receiverName?.trim() || "the receiver"} and will confirm when paid.
+                                    </p>
                                   </div>
                                 )}
                                 {w.status === "completed" && (
@@ -751,15 +851,7 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     </BadgeCheck>
                                   )}
                                 </div>
-                                {a.skills.length > 0 && (
-                                  <div className="mt-1 flex flex-wrap gap-1">
-                                    {a.skills.map((skill) => (
-                                      <Badge key={skill} variant="secondary" className="text-xs">
-                                        {skill}
-                                      </Badge>
-                                    ))}
-                                  </div>
-                                )}
+                                <SkillBadges skills={a.skills} gig={gig} />
                               </div>
                               {canSelect ? (
                                 <Button

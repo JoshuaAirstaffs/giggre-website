@@ -9,6 +9,20 @@ import { loadGoogleMapsLibrary as loadGoogleMaps, loadGooglePlacesLibrary as loa
 import type { GigLocation } from "@/lib/post-gig";
 import { Skeleton } from "@/components/ui/skeleton";
 
+// Google's own `getCenter()` can briefly report a longitude outside
+// -180..180 mid-animation during a large panTo() across repeated world
+// copies (e.g. panning from the zoomed-out "no location set" view to a
+// real location) — an "idle" tick can fire before the pan settles and
+// report that raw, unwrapped value. Firestore's GeoPoint rejects anything
+// outside the valid range, so every reported center is normalized here
+// before it ever reaches onLocationChange.
+function normalizeLng(lng: number): number {
+  let n = lng % 360;
+  if (n > 180) n -= 360;
+  if (n < -180) n += 360;
+  return n;
+}
+
 interface MapCanvasProps {
   location: GigLocation | null;
   onLocationChange: (location: GigLocation) => void;
@@ -60,7 +74,7 @@ function MapCanvas({
             return;
           }
           const center = map.getCenter();
-          if (center) onLocationChange({ lat: center.lat(), lng: center.lng() });
+          if (center) onLocationChange({ lat: center.lat(), lng: normalizeLng(center.lng()) });
         });
         mapRef.current = map;
         setReady(true);

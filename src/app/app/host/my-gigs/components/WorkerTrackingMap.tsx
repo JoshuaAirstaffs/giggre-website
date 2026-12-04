@@ -16,11 +16,15 @@ export interface TrackedWorker {
   workerName: string;
   location: LatLng;
   photoUrl?: string;
+  // Per-worker, not per-map: on a route gig, one worker can still be
+  // navigating toward the pick-up while another is already on the
+  // drop-off leg (status "working" with a drop-off set) — each needs its
+  // own destination pin rather than one shared for the whole map.
+  destination: LatLng;
 }
 
 interface WorkerTrackingMapProps {
   workers: TrackedWorker[];
-  destination: LatLng;
 }
 
 interface RouteInfo {
@@ -144,12 +148,14 @@ function formatEta(seconds: number) {
 
 
 // One map, showing exactly one worker at a time — a chip row above the map
-// (only shown when there's more than one currently-navigating worker) picks
+// (only shown when there's more than one currently-tracked worker) picks
 // which one. Worker markers only ever make sense here because the worker's
-// device writes `workerLocation` solely while status is 'navigating'
-// (working_ui.dart) — the caller is expected to only pass workers currently
-// in that status.
-export default function WorkerTrackingMap({ workers, destination }: WorkerTrackingMapProps) {
+// device writes `workerLocation` only while actually travelling
+// (working_ui.dart's `_isTravelling`: status 'navigating', or status
+// 'working' on a route gig's drop-off leg) — the caller is expected to only
+// pass workers currently in one of those two states, each with the
+// destination that leg is actually heading to (pick-up vs. drop-off).
+export default function WorkerTrackingMap({ workers }: WorkerTrackingMapProps) {
   const [selectedId, setSelectedId] = useState<string | null>(() => workers[0]?.workerId ?? null);
   const units = useDistanceUnits(); // miles (US) or km
   const mapDivRef = useRef<HTMLDivElement>(null);
@@ -194,26 +200,17 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
   useEffect(() => {
     let cancelled = false;
     Promise.all([loadGoogleMapsLibrary(), loadGoogleMarkerLibrary()])
-      .then(([{ Map }, { Marker }]) => {
+      .then(([{ Map }]) => {
         if (cancelled || !mapDivRef.current) return;
         const map = new Map(mapDivRef.current, {
-          center: destination,
+          // Destination marker is created per-selected-worker below (it can
+          // differ between workers on a route gig), so this is just a
+          // reasonable initial center before that effect runs.
+          center: workers[0]?.destination ?? workers[0]?.location,
           zoom: 13,
           disableDefaultUI: true,
           zoomControl: true,
           clickableIcons: false,
-        });
-        destMarkerRef.current = new Marker({
-          map,
-          position: destination,
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 8,
-            fillColor: "#EF4444",
-            fillOpacity: 1,
-            strokeColor: "#fff",
-            strokeWeight: 2,
-          },
         });
         mapRef.current = map;
         setReady(true);
@@ -228,8 +225,9 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
       polylineRef.current?.setMap(null);
       destMarkerRef.current?.setMap(null);
     };
-    // Map + destination marker are created once per mount — the destination
-    // itself doesn't change for a given gig.
+    // The map itself is created once per mount; the destination marker is
+    // managed by the selected-worker effect below since it can differ per
+    // worker (pick-up vs. drop-off leg).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -243,6 +241,8 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
         workerMarkerRef.current?.setMap(null);
         workerMarkerRef.current = null;
         workerMarkerIdRef.current = null;
+        destMarkerRef.current?.setMap(null);
+        destMarkerRef.current = null;
         return;
       }
 
@@ -270,22 +270,48 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
         }
       }
 
+      // Destination pin — per selected worker, since a route gig's worker
+      // can be heading to either leg's point (see TrackedWorker.destination).
+      if (destMarkerRef.current) {
+        destMarkerRef.current.setPosition(selectedWorker.destination);
+      } else {
+        destMarkerRef.current = new Marker({
+          map: mapRef.current,
+          position: selectedWorker.destination,
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 8,
+            fillColor: "#EF4444",
+            fillOpacity: 1,
+            strokeColor: "#fff",
+            strokeWeight: 2,
+          },
+        });
+      }
+
       const bounds = new google.maps.LatLngBounds();
-      bounds.extend(destination);
+      bounds.extend(selectedWorker.destination);
       bounds.extend(selectedWorker.location);
       mapRef.current.fitBounds(bounds, 48);
     });
     return () => {
       cancelled = true;
     };
-    // Depending on the selected worker's own id/lat/lng (and destination's)
-    // rather than the objects themselves — the parent hands down a fresh
-    // `workers` array (and thus new location objects) on every render. `ready`
-    // is included so this retries once the map finishes loading — on mount,
+    // Depending on the selected worker's own id/lat/lng/destination rather
+    // than the objects themselves — the parent hands down a fresh `workers`
+    // array (and thus new location objects) on every render. `ready` is
+    // included so this retries once the map finishes loading — on mount,
     // this effect can otherwise run (and bail via the mapRef.current guard)
     // before the async map-init effect above has actually set mapRef.current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedWorker?.workerId, selectedWorker?.location.lat, selectedWorker?.location.lng, destination.lat, destination.lng, ready]);
+  }, [
+    selectedWorker?.workerId,
+    selectedWorker?.location.lat,
+    selectedWorker?.location.lng,
+    selectedWorker?.destination.lat,
+    selectedWorker?.destination.lng,
+    ready,
+  ]);
 
   // Fetch the road route for the selected worker only.
   useEffect(() => {
@@ -300,7 +326,7 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
     let cancelled = false;
     (async () => {
       try {
-        const url = `https://router.project-osrm.org/route/v1/driving/${selectedWorker.location.lng},${selectedWorker.location.lat};${destination.lng},${destination.lat}?overview=full&geometries=polyline`;
+        const url = `https://router.project-osrm.org/route/v1/driving/${selectedWorker.location.lng},${selectedWorker.location.lat};${selectedWorker.destination.lng},${selectedWorker.destination.lat}?overview=full&geometries=polyline`;
         const res = await fetch(url);
         const json = await res.json();
         const route = json?.routes?.[0];
@@ -324,7 +350,14 @@ export default function WorkerTrackingMap({ workers, destination }: WorkerTracki
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedWorker?.workerId, selectedWorker?.location.lat, selectedWorker?.location.lng, destination.lat, destination.lng, ready]);
+  }, [
+    selectedWorker?.workerId,
+    selectedWorker?.location.lat,
+    selectedWorker?.location.lng,
+    selectedWorker?.destination.lat,
+    selectedWorker?.destination.lng,
+    ready,
+  ]);
 
   return (
     <div className="space-y-2">
