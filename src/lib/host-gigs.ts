@@ -1053,7 +1053,10 @@ export async function confirmCashPayment(
   gig: HostGigDetail,
   worker: HostGigWorkerEntry,
   overrideAmount?: number,
-  adjustmentReason?: string
+  adjustmentReason?: string,
+  // The approved work-invoice amount, when there is one (see lib/invoices.ts)
+  // — the default the host is paying against, like the app's gig_detail_sheet.
+  baseAmount?: number
 ): Promise<CashPaymentResult> {
   const collectionName = HOST_GIG_COLLECTIONS[gig.gigType];
   const paymentCode = generatePaymentCode();
@@ -1066,7 +1069,7 @@ export async function confirmCashPayment(
   // is mobile-only, see confirmCashPayment's doc comment), so it's the only
   // chance to record the real hourly-computed amount instead of the flat
   // estimate. Read back by earnings.ts in preference to budget/rate.
-  const calculatedAmount = payableAmountForWorker(gig, worker);
+  const calculatedAmount = baseAmount ?? payableAmountForWorker(gig, worker);
   const finalAmount = overrideAmount ?? calculatedAmount;
   const wasAdjusted = overrideAmount !== undefined && overrideAmount !== calculatedAmount;
 
@@ -1102,14 +1105,15 @@ export async function confirmCashPayment(
 // write — there's nothing further for them to confirm afterward.
 export async function confirmReceiverPaysDelivery(
   gig: HostGigDetail,
-  worker: HostGigWorkerEntry
+  worker: HostGigWorkerEntry,
+  baseAmount?: number
 ): Promise<ActionResult> {
   const collectionName = HOST_GIG_COLLECTIONS[gig.gigType];
   const targetRef =
     gig.workerSlots > 1
       ? doc(db, collectionName, gig.id, "workers", worker.workerId)
       : doc(db, collectionName, gig.id);
-  const finalAmount = payableAmountForWorker(gig, worker);
+  const finalAmount = baseAmount ?? payableAmountForWorker(gig, worker);
 
   try {
     await Promise.all([

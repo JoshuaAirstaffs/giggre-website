@@ -19,6 +19,8 @@ import { useCompletedEntries } from "@/hooks/use-completed-entries";
 import { currencySymbol } from "@/lib/utils";
 import { GIG_TYPE_BADGE_CLASSES, sumAmountBetween, type CompletedEntry, type GigTypeKey } from "@/lib/earnings";
 import GigHistoryCard from "./components/GigHistoryCard";
+import { InvoiceDialog } from "@/components/WorkInvoice";
+import { INVOICE_COLLECTIONS, invoiceId } from "@/lib/invoices";
 import CompletedGigsTrendChart from "./components/CompletedGigsTrendChart";
 
 const GIG_TYPE_COUNT_LABELS: Record<GigTypeKey, string> = {
@@ -54,6 +56,7 @@ const ALL_MONTHS = "all";
 
 export default function GigHistoryPage() {
   const uid = useAppSelector((root) => root.user.authUser?.uid);
+  const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const profile = useAppSelector((root) => root.user.profile);
   const { entries, loading, error } = useCompletedEntries(uid);
   const symbol = currencySymbol(profile?.currencyCode ?? "USD");
@@ -204,7 +207,15 @@ export default function GigHistoryPage() {
                 <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{group.label}</p>
                 <div className="space-y-3">
                   {group.entries.map((entry, i) => (
-                    <GigHistoryCard key={i} entry={entry} />
+                    <GigHistoryCard
+                      key={i}
+                      entry={entry}
+                      onViewInvoice={
+                        uid && entry.gigTypeKey
+                          ? () => setViewInvoiceId(invoiceId(INVOICE_COLLECTIONS[entry.gigTypeKey!], entry.gigId, uid))
+                          : undefined
+                      }
+                    />
                   ))}
                 </div>
               </div>
@@ -222,6 +233,14 @@ export default function GigHistoryPage() {
           </div>
         )}
       </div>
+
+      <InvoiceDialog
+        invoiceId={viewInvoiceId}
+        viewerIsWorker
+        onOpenChange={(open) => {
+          if (!open) setViewInvoiceId(null);
+        }}
+      />
     </JoshDiv>
   );
 }

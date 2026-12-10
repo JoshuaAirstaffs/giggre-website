@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, MapPin } from "lucide-react";
+import { CheckCircle2, Clock, MapPin, ReceiptText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { GIG_TYPE_BADGE_CLASSES, type CompletedEntry } from "@/lib/earnings";
 import { currencySymbol } from "@/lib/utils";
@@ -16,7 +16,7 @@ function formatDateTime(date: Date) {
   return `${datePart}  ${timePart}`;
 }
 
-export default function GigHistoryCard({ entry }: { entry: CompletedEntry }) {
+export default function GigHistoryCard({ entry, onViewInvoice }: { entry: CompletedEntry; onViewInvoice?: () => void }) {
   const iconClasses = entry.gigTypeKey ? GIG_TYPE_BADGE_CLASSES[entry.gigTypeKey] : "bg-secondary text-foreground";
   const isMultiWorker = entry.workerSlots > 1;
 
@@ -54,6 +54,16 @@ export default function GigHistoryCard({ entry }: { entry: CompletedEntry }) {
           <Clock className="size-3 shrink-0" />
           <p>{formatDateTime(entry.completedAt)}</p>
         </div>
+        {onViewInvoice && (
+          <button
+            type="button"
+            onClick={onViewInvoice}
+            className="mt-1 flex items-center gap-1 text-xs font-medium text-(--worker-text) hover:underline"
+          >
+            <ReceiptText className="size-3.5 shrink-0" />
+            View work invoice
+          </button>
+        )}
       </div>
     </div>
   );

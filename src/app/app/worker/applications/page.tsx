@@ -24,6 +24,8 @@ import {
   type Gig,
 } from "@/lib/browse-gigs";
 import CancelApplicationDialog from "./components/CancelApplicationDialog";
+import { InvoiceDialog, ViewInvoiceButton } from "@/components/WorkInvoice";
+import { INVOICE_COLLECTIONS, invoiceId } from "@/lib/invoices";
 
 // Applications aren't a separate collection — a "pending application" is just
 // an open_gigs doc that still has this worker's entry in its `applicants`
@@ -91,6 +93,7 @@ export default function MyApplicationsPage() {
   // Gig pay in the worker's currency (≈ converted; see lib/display-currency.ts).
   const { payLabel } = useDisplayPay();
   const uid = useAppSelector((root) => root.user.authUser?.uid);
+  const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [openGigs, setOpenGigs] = useState<Gig[]>([]);
   const [pendingLoaded, setPendingLoaded] = useState(false);
   const [pendingError, setPendingError] = useState<string | null>(null);
@@ -234,6 +237,14 @@ export default function MyApplicationsPage() {
                         </div>
                       </div>
 
+                      {uid && (app.status === "task_complete" || app.status === "payment") && (
+                        <div className="pt-1">
+                          <ViewInvoiceButton
+                            onClick={() => setViewInvoiceId(invoiceId(INVOICE_COLLECTIONS[app.gigType], app.gigId, uid))}
+                          />
+                        </div>
+                      )}
+
                       {CANCELLABLE_GIG_STATUSES.includes(app.status) && (
                         <div className="pt-1">
                           <Button
@@ -315,6 +326,14 @@ export default function MyApplicationsPage() {
         workerId={uid}
         onOpenChange={(open) => {
           if (!open) setCancelTarget(null);
+        }}
+      />
+
+      <InvoiceDialog
+        invoiceId={viewInvoiceId}
+        viewerIsWorker
+        onOpenChange={(open) => {
+          if (!open) setViewInvoiceId(null);
         }}
       />
     </JoshDiv>

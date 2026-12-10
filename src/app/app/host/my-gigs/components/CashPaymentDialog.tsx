@@ -53,6 +53,9 @@ const STAR_LABELS = ["", "Poor", "Fair", "Good", "Great", "Excellent"];
 interface CashPaymentDialogProps {
   gig: HostGigDetail | null;
   worker: HostGigWorkerEntry | null;
+  // The approved work-invoice amount, when there is one — replaces the
+  // calculated amount as the default (the host can still override it).
+  defaultAmount?: number | null;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -60,7 +63,7 @@ function formatCode(code: string) {
   return `${code.slice(0, 3)}  ${code.slice(3)}`;
 }
 
-export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPaymentDialogProps) {
+export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenChange }: CashPaymentDialogProps) {
   const authUid = useAppSelector((root) => root.user.authUser?.uid);
   const myName = useAppSelector((root) => root.user.profile?.name) || "Host";
 
@@ -153,7 +156,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
 
   function handleStartEditAmount() {
     if (!gig || !worker) return;
-    setAmountDraft(String(overrideAmount ?? payableAmountForWorker(gig, worker)));
+    setAmountDraft(String(overrideAmount ?? defaultAmount ?? payableAmountForWorker(gig, worker)));
     setEditingAmount(true);
   }
 
@@ -175,7 +178,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
         // No code to show — the worker's own device confirms with a plain
         // "Cash received" tap, so the host's part ends right here, same as
         // the app going straight to its celebration + rating.
-        const result = await confirmReceiverPaysDelivery(gig, worker);
+        const result = await confirmReceiverPaysDelivery(gig, worker, defaultAmount ?? undefined);
         if (result.ok) {
           setStep("rating");
         } else {
@@ -187,7 +190,8 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
         gig,
         worker,
         overrideAmount ?? undefined,
-        adjustmentReason.trim() || undefined
+        adjustmentReason.trim() || undefined,
+        defaultAmount ?? undefined
       );
       if (result.ok) {
         setPaymentCode(result.paymentCode);
@@ -227,7 +231,7 @@ export default function CashPaymentDialog({ gig, worker, onOpenChange }: CashPay
     }
   }
 
-  const effectiveAmount = gig && worker ? (overrideAmount ?? payableAmountForWorker(gig, worker)) : 0;
+  const effectiveAmount = gig && worker ? (overrideAmount ?? defaultAmount ?? payableAmountForWorker(gig, worker)) : 0;
   const amount = gig ? salary(gig.currencyCode, effectiveAmount) : "";
   // Mirrors DeliveryPayment.payerLabel in delivery_payment.dart.
   const payerLabel = gig?.receiverName?.trim() || "the receiver";

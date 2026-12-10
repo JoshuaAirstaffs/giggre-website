@@ -80,6 +80,8 @@ import CancelGigDialog from "../../components/CancelGigDialog";
 import CashPaymentDialog from "../../components/CashPaymentDialog";
 import SaveTemplateDialog from "../../components/SaveTemplateDialog";
 import ViewPaymentCodeDialog from "../../components/ViewPaymentCodeDialog";
+import { HostInvoiceReviewDialog, InvoiceDialog, ViewInvoiceButton } from "@/components/WorkInvoice";
+import { INVOICE_COLLECTIONS, invoiceId } from "@/lib/invoices";
 import GigLocationMap from "../../components/GigLocationMap";
 import LocationRequestsCard from "../../components/LocationRequestsCard";
 import WorkerTrackingMap from "../../components/WorkerTrackingMap";
@@ -232,6 +234,11 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
   const [savingTemplateFor, setSavingTemplateFor] = useState<HostGigDetail | null>(null);
   const [cancellingGig, setCancellingGig] = useState<HostGigDetail | null>(null);
   const [viewCodeTarget, setViewCodeTarget] = useState<HostGigWorkerEntry | null>(null);
+  // Work invoice: "Gig Complete" first opens the host's review of the
+  // worker's invoice; approving it sets the payment dialog's default amount.
+  const [reviewTarget, setReviewTarget] = useState<HostGigWorkerEntry | null>(null);
+  const [invoiceAmount, setInvoiceAmount] = useState<number | null>(null);
+  const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [favoritingId, setFavoritingId] = useState<string | null>(null);
   // Workers default to expanded — this just tracks who's been collapsed,
   // rather than who's been expanded, so a newly-appearing worker starts open.
@@ -771,7 +778,7 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     )}
                                     <Button
                                       size="sm"
-                                      onClick={() => setPaymentTarget(w)}
+                                      onClick={() => setReviewTarget(w)}
                                       className="bg-(--success-start) text-white hover:bg-(--success-end)"
                                     >
                                       Gig Complete
@@ -792,6 +799,15 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                       {salary(gig.currencyCode, payableAmountForWorker(gig, w))} from{" "}
                                       {gig.receiverName?.trim() || "the receiver"} and will confirm when paid.
                                     </p>
+                                  </div>
+                                )}
+                                {(w.status === "task_complete" || w.status === "payment" || w.status === "completed") && (
+                                  <div className="mt-2">
+                                    <ViewInvoiceButton
+                                      onClick={() =>
+                                        setViewInvoiceId(invoiceId(INVOICE_COLLECTIONS[gig.gigType], gig.id, w.workerId))
+                                      }
+                                    />
                                   </div>
                                 )}
                                 {w.status === "completed" && (
@@ -1315,11 +1331,35 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
             </AlertDialogContent>
           </AlertDialog>
 
+          <HostInvoiceReviewDialog
+            invoiceId={reviewTarget ? invoiceId(INVOICE_COLLECTIONS[gig.gigType], gig.id, reviewTarget.workerId) : null}
+            onDecision={(decision) => {
+              setInvoiceAmount(decision.kind === "approved" ? decision.amount : null);
+              setPaymentTarget(reviewTarget);
+              setReviewTarget(null);
+            }}
+            onOpenChange={(open) => {
+              if (!open) setReviewTarget(null);
+            }}
+          />
+
           <CashPaymentDialog
             gig={gig}
             worker={paymentTarget}
+            defaultAmount={invoiceAmount}
             onOpenChange={(open) => {
-              if (!open) setPaymentTarget(null);
+              if (!open) {
+                setPaymentTarget(null);
+                setInvoiceAmount(null);
+              }
+            }}
+          />
+
+          <InvoiceDialog
+            invoiceId={viewInvoiceId}
+            viewerIsWorker={false}
+            onOpenChange={(open) => {
+              if (!open) setViewInvoiceId(null);
             }}
           />
 
