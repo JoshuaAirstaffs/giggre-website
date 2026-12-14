@@ -12,6 +12,7 @@ import {
   type ChatPeer,
   type ChatRoom,
 } from "@/lib/chat";
+import { groupAvatarColor, groupInitials, subscribeMyGroups, type GroupChat } from "@/lib/group-chat";
 
 function initials(name: string) {
   return name.trim().slice(0, 2).toUpperCase() || "?";
@@ -42,6 +43,32 @@ async function showNewMessageToast(room: ChatRoom, myUid: string, peers: Map<str
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">New Message</p>
         <p className="truncate text-sm font-medium text-ink">{peerName}</p>
         <p className="truncate text-xs text-muted">{room.lastMessage}</p>
+      </div>
+    </div>,
+    { position: "top-right" }
+  );
+}
+
+function showNewGroupMessageToast(group: GroupChat) {
+  const name = group.name || "Group";
+  toast(
+    <div className="flex items-center gap-2.5">
+      <Avatar className="size-8 shrink-0">
+        {group.photoUrl ? (
+          <AvatarImage src={group.photoUrl} alt={name} />
+        ) : (
+          <AvatarFallback style={{ backgroundColor: groupAvatarColor(group.id), color: "white" }}>
+            {groupInitials(name)}
+          </AvatarFallback>
+        )}
+      </Avatar>
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium tracking-wide text-muted uppercase">New Message</p>
+        <p className="truncate text-sm font-medium text-ink">
+          {name}
+          {group.lastMessageSenderName ? ` · ${group.lastMessageSenderName}` : ""}
+        </p>
+        <p className="truncate text-xs text-muted">{group.lastMessage}</p>
       </div>
     </div>,
     { position: "top-right" }
@@ -97,6 +124,37 @@ export default function NewMessageToaster() {
         });
       },
       (err) => console.error("Failed to subscribe to chat rooms for toasts:", err)
+    );
+  }, [myUid]);
+
+  // Same baseline-diff approach as the 1:1 subscription above, kept as a
+  // separate ref/map since group_chats and chat_rooms are different
+  // collections with their own id space.
+  const seenGroupLastMessageAtRef = useRef<Map<string, number> | null>(null);
+
+  useEffect(() => {
+    if (!myUid) return;
+    seenGroupLastMessageAtRef.current = null;
+    return subscribeMyGroups(
+      myUid,
+      (groups) => {
+        const seen = seenGroupLastMessageAtRef.current;
+        if (!seen) {
+          seenGroupLastMessageAtRef.current = new Map(groups.map((g) => [g.id, g.lastMessageAt?.getTime() ?? 0]));
+          return;
+        }
+        groups.forEach((group) => {
+          const current = group.lastMessageAt?.getTime() ?? 0;
+          const previous = seen.get(group.id) ?? 0;
+          seen.set(group.id, current);
+          if (current <= previous) return;
+          if (group.lastMessageSenderId === myUid) return;
+          if (group.mutedBy[myUid] === true) return;
+          if (onChatRouteRef.current) return;
+          showNewGroupMessageToast(group);
+        });
+      },
+      (err) => console.error("Failed to subscribe to groups for toasts:", err)
     );
   }, [myUid]);
 

@@ -9,8 +9,8 @@ import { app, useDevProject } from "@/lib/firebase";
 const functionsRegion = useDevProject ? "asia-east2" : "us-central1";
 const functions = getFunctions(app, functionsRegion);
 
-function callable<Req, Res>(name: string) {
-  return (data: Req) => httpsCallable<Req, Res>(functions, name)(data) as Promise<HttpsCallableResult<Res>>;
+function callable<Req, Res>(name: string, options?: { timeout?: number }) {
+  return (data: Req) => httpsCallable<Req, Res>(functions, name, options)(data) as Promise<HttpsCallableResult<Res>>;
 }
 
 // Gig Points no longer has its own Deposit/Withdraw/Transfer — the app
@@ -209,6 +209,48 @@ export async function lookupReferralCode(code: string): Promise<ReferralCodeLook
 export async function checkAccountExists(email: string): Promise<boolean> {
   const result = await callable<{ email: string }, { exists: boolean }>("checkAccountExists")({ email });
   return result.data.exists === true;
+}
+
+// ---------- Group chat ----------
+// Mirrors giggre_app's group_chat_service.dart / functions/src/groupChats.ts.
+// Every write that changes membership, name, photo or admin status goes
+// through one of these callables — firestore.rules blocks a client from
+// writing a group_chats doc directly except for its own lastRead/mutedBy
+// entries (see group-chat.ts's markGroupRead/setGroupMuted). See
+// group-chat.ts for the Firestore reads (subscriptions, contacts, people).
+
+export async function createGroup(name: string, memberUids: string[]): Promise<{ groupId: string }> {
+  const result = await callable<{ name: string; memberUids: string[] }, { groupId: string }>("createGroup")({
+    name,
+    memberUids,
+  });
+  return result.data;
+}
+
+export async function addGroupMembers(groupId: string, memberUids: string[]): Promise<void> {
+  await callable<{ groupId: string; memberUids: string[] }, void>("addGroupMembers")({ groupId, memberUids });
+}
+
+export async function removeGroupMember(groupId: string, memberUid: string): Promise<void> {
+  await callable<{ groupId: string; memberUid: string }, void>("removeGroupMember")({ groupId, memberUid });
+}
+
+export async function leaveGroup(groupId: string): Promise<void> {
+  await callable<{ groupId: string }, void>("leaveGroup")({ groupId });
+}
+
+export async function updateGroup(input: { groupId: string; name?: string; photoUrl?: string | null }): Promise<void> {
+  await callable<{ groupId: string; name?: string; photoUrl?: string | null }, void>("updateGroup")(input);
+}
+
+export async function makeGroupAdmin(groupId: string, memberUid: string): Promise<void> {
+  await callable<{ groupId: string; memberUid: string }, void>("makeGroupAdmin")({ groupId, memberUid });
+}
+
+// Server-side recursiveDelete of the group + its messages can take a while
+// on a large group — mirrors the app's own 300s client timeout for this call.
+export async function deleteGroup(groupId: string): Promise<void> {
+  await callable<{ groupId: string }, void>("deleteGroup", { timeout: 300_000 })({ groupId });
 }
 
 // ── Promo codes (giggre-admin → Promotions; giggre_app functions/src/promos.ts)

@@ -22,6 +22,7 @@ import {
   Search,
   Send,
   Trash2,
+  UsersRound,
   X,
   Zap,
 } from "lucide-react";
@@ -75,6 +76,17 @@ import {
   type ChatPeer,
   type ChatRoom,
 } from "@/lib/chat";
+import {
+  groupAvatarColor,
+  groupInitials,
+  isGroupUnread,
+  subscribeGroup,
+  subscribeMyGroups,
+  type GroupChat,
+} from "@/lib/group-chat";
+import CreateGroupDialog from "@/components/CreateGroupDialog";
+import GroupChatThread from "@/components/GroupChatThread";
+import GroupInfoDialog from "@/components/GroupInfoDialog";
 
 const SCROLL_TOP_THRESHOLD = 80;
 // No giggre_app precedent for this (canned replies don't exist on mobile),
@@ -232,6 +244,55 @@ function ChatRoomRow({
   );
 }
 
+// Mirrors GroupListTile in group_widgets.dart — groups are interleaved with
+// 1:1 rooms in the same scrollable list (see the combinedItems memo below),
+// so this sits right alongside ChatRoomRow rather than in a separate list.
+function GroupRoomRow({ group, myUid, active, onSelect }: { group: GroupChat; myUid: string; active: boolean; onSelect: () => void }) {
+  const unread = isGroupUnread(group, myUid);
+  // System messages (membership/rename/etc.) carry no senderId — shown with
+  // no "Name:" prefix, matching the app exactly.
+  const previewPrefix = !group.lastMessage
+    ? ""
+    : group.lastMessageSenderId === myUid
+      ? "You: "
+      : group.lastMessageSenderId
+        ? `${group.lastMessageSenderName.split(" ")[0]}: `
+        : "";
+  const avatarColor = groupAvatarColor(group.id);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors",
+        active ? "bg-worker-tint" : "hover:bg-accent"
+      )}
+    >
+      <Avatar className="size-10 shrink-0">
+        {group.photoUrl ? (
+          <AvatarImage src={group.photoUrl} alt={group.name} />
+        ) : (
+          <AvatarFallback style={{ backgroundColor: avatarColor, color: "white" }}>{groupInitials(group.name)}</AvatarFallback>
+        )}
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="truncate text-sm font-medium text-ink">{group.name}</p>
+          <span className="shrink-0 text-[11px] text-muted">{conversationTimeLabel(group.lastMessageAt)}</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <p className={`truncate text-xs ${unread ? "font-semibold text-ink" : "text-muted"}`}>
+            {previewPrefix}
+            {group.lastMessage || "No messages yet"}
+          </p>
+          {unread && <Badge className="h-4.5 shrink-0 px-1.5 text-[10px]">New</Badge>}
+        </div>
+      </div>
+    </button>
+  );
+}
+
 // Shared between /app/host/chat and /app/worker/chat — direct-message chat
 // backed by the same `chat_rooms` collection the mobile app uses (see
 // src/lib/chat.ts), so a conversation started here is visible in the
@@ -293,6 +354,17 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
   // Chats with the live-support account (live-support.ts) have no call,
   // block or report actions — mirrors chat.dart's isLiveSupportAccount.
   const [supportUid, setSupportUid] = useState<string | null>(null);
+
+  // Group chats (group_chats collection) — interleaved with 1:1 rooms in the
+  // same list (see combinedItems below), with their own parallel "active"
+  // state since a group has no single peer to key activeRoomId/activePeer
+  // off of. Selecting a group clears activePeer/selectedRoomId and vice
+  // versa (see handleSelectGroup / the existing select handlers below).
+  const [groups, setGroups] = useState<GroupChat[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [activeGroup, setActiveGroup] = useState<GroupChat | null>(null);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
 
   const [myBlockedIds, setMyBlockedIds] = useState<Set<string>>(new Set());
   const [peerBlockedIds, setPeerBlockedIds] = useState<Set<string>>(new Set());
@@ -367,6 +439,35 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
     );
     return unsubscribe;
   }, [myUid]);
+
+  useEffect(() => {
+    if (!myUid) return;
+    return subscribeMyGroups(
+      myUid,
+      (fetched) => setGroups(fetched),
+      (err) => console.error("Failed to load groups:", err)
+    );
+  }, [myUid]);
+
+  // The dialog/header need the active group's own live doc (admins, photo,
+  // member list) beyond what the sidebar's `groups` list already has —
+  // GroupChatThread subscribes to the same doc independently for its own
+  // rendering, which is fine: Firestore multiplexes repeat listeners on one
+  // doc over the same connection, it isn't a second network round trip.
+  useEffect(() => {
+    if (!activeGroupId) {
+      // Clearing before (re)subscribing / when no group is active, not
+      // reacting to activeGroup itself.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setActiveGroup(null);
+      return;
+    }
+    return subscribeGroup(
+      activeGroupId,
+      (group) => setActiveGroup(group),
+      (err) => console.error("Failed to load group:", err)
+    );
+  }, [activeGroupId]);
 
   useEffect(() => {
     if (!myUid) return;
@@ -498,6 +599,7 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
         appliedPeerParamRef.current = peerParam;
         setActivePeer(peer);
         setSelectedRoomId(null);
+        setActiveGroupId(null);
       }
     });
     return () => {
@@ -619,6 +721,29 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
     });
   }, [mainRooms, search, peers, myUid]);
 
+  const filteredGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter((g) => g.name.toLowerCase().includes(q));
+  }, [groups, search]);
+
+  // Groups (group_chats) are listed together with the one-to-one rooms —
+  // mirrors home_chat.dart's merge: concatenated then re-sorted purely by
+  // lastMessageAt, true interleaving rather than grouped by type.
+  type ChatListItem = { kind: "dm"; room: ChatRoom } | { kind: "group"; group: GroupChat };
+  const combinedItems = useMemo(() => {
+    const items: ChatListItem[] = [
+      ...filteredRooms.map((room): ChatListItem => ({ kind: "dm", room })),
+      ...filteredGroups.map((group): ChatListItem => ({ kind: "group", group })),
+    ];
+    items.sort((a, b) => {
+      const at = (a.kind === "dm" ? a.room.lastMessageAt : a.group.lastMessageAt)?.getTime() ?? 0;
+      const bt = (b.kind === "dm" ? b.room.lastMessageAt : b.group.lastMessageAt)?.getTime() ?? 0;
+      return bt - at;
+    });
+    return items;
+  }, [filteredRooms, filteredGroups]);
+
   async function handleSelectRoom(room: ChatRoom) {
     if (!myUid) return;
     const otherUid = otherParticipant(room, myUid);
@@ -626,6 +751,13 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
     const cached = peers.get(otherUid);
     setActivePeer(cached ?? (await fetchChatPeer(otherUid)));
     setSelectedRoomId(room.id);
+    setActiveGroupId(null);
+  }
+
+  function handleSelectGroup(group: GroupChat) {
+    setActiveGroupId(group.id);
+    setActivePeer(null);
+    setSelectedRoomId(null);
   }
 
   // "Start a conversation" only picks from favorites, not a full user
@@ -697,6 +829,7 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
     setPeers((prev) => new Map(prev).set(peer.uid, peer));
     setActivePeer(peer);
     setSelectedRoomId(null);
+    setActiveGroupId(null);
     setNewChatOpen(false);
     setNewChatQuery("");
   }
@@ -715,6 +848,7 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
       setPeers((prev) => new Map(prev).set(peer.uid, peer));
       setActivePeer(peer);
       setSelectedRoomId(roomId);
+      setActiveGroupId(null);
       setNewChatOpen(false);
       setNewChatQuery("");
     } catch (err) {
@@ -733,6 +867,7 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
     const cached = peers.get(otherUid);
     setActivePeer(cached ?? (await fetchChatPeer(otherUid)));
     setSelectedRoomId(room.id);
+    setActiveGroupId(null);
     setRequestsView(false);
   }
 
@@ -956,6 +1091,14 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" className="pl-8" />
               </div>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label="New group"
+                onClick={() => setCreateGroupOpen(true)}
+              >
+                <UsersRound className="size-4" />
+              </Button>
               <Popover open={newChatOpen} onOpenChange={setNewChatOpen}>
                 <PopoverTrigger render={<Button variant="outline" size="icon-sm" aria-label="New chat" />}>
                   <Plus className="size-4" />
@@ -1087,14 +1230,26 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
               </div>
             ) : error ? (
               <p className="p-4 text-center text-sm text-destructive">{error}</p>
-            ) : filteredRooms.length === 0 ? (
+            ) : combinedItems.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
                 <MessageCircle className="size-8 text-muted" />
                 <p className="text-sm font-medium text-ink">No conversations yet</p>
                 <p className="text-xs text-muted">Start a new chat with the + button above.</p>
               </div>
             ) : (
-              filteredRooms.map((room) => {
+              combinedItems.map((item) => {
+                if (item.kind === "group") {
+                  return (
+                    <GroupRoomRow
+                      key={`group-${item.group.id}`}
+                      group={item.group}
+                      myUid={myUid ?? ""}
+                      active={activeGroupId === item.group.id}
+                      onSelect={() => handleSelectGroup(item.group)}
+                    />
+                  );
+                }
+                const room = item.room;
                 const otherUid = myUid ? otherParticipant(room, myUid) : null;
                 return (
                   <ChatRoomRow
@@ -1112,7 +1267,17 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          {!activePeer ? (
+          {activeGroupId ? (
+            <GroupChatThread
+              key={activeGroupId}
+              groupId={activeGroupId}
+              myUid={myUid ?? ""}
+              myName={myName}
+              myPhotoUrl={profile?.photoUrl}
+              role={role}
+              onOpenInfo={() => setGroupInfoOpen(true)}
+            />
+          ) : !activePeer ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
               <MessageCircle className="size-10 text-muted" />
               <p className="text-sm font-medium text-ink">Select a conversation</p>
@@ -1421,6 +1586,35 @@ export default function ChatPage({ role }: { role?: "host" | "worker" } = {}) {
         </div>
       </div>
     </div>
+
+    <CreateGroupDialog
+      open={createGroupOpen}
+      myUid={myUid ?? ""}
+      onOpenChange={setCreateGroupOpen}
+      onCreated={(groupId) => {
+        setActiveGroupId(groupId);
+        setActivePeer(null);
+        setSelectedRoomId(null);
+      }}
+    />
+
+    <GroupInfoDialog
+      open={groupInfoOpen}
+      onOpenChange={setGroupInfoOpen}
+      group={activeGroup}
+      myUid={myUid ?? ""}
+      onGone={() => {
+        setActiveGroupId(null);
+        setGroupInfoOpen(false);
+      }}
+      onMessagePerson={(uid, name, photoUrl) => {
+        setGroupInfoOpen(false);
+        setActiveGroupId(null);
+        setPeers((prev) => new Map(prev).set(uid, { uid, name, photoUrl }));
+        setActivePeer({ uid, name, photoUrl });
+        setSelectedRoomId(null);
+      }}
+    />
 
     <Dialog open={blockDialogOpen} onOpenChange={closeBlockDialog}>
       <DialogContent>
