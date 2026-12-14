@@ -14,7 +14,7 @@ export const REPORT_REASONS = [
   "Other",
 ] as const;
 
-export type ReportContentType = "user" | "gig" | "message" | "review";
+export type ReportContentType = "user" | "gig" | "message" | "review" | "hire_post";
 
 export interface SubmitReportInput {
   contentType: ReportContentType;

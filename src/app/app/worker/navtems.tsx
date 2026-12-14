@@ -1,4 +1,4 @@
-import { Bookmark, BriefcaseBusiness, Clock, Coins, LayoutDashboardIcon, Wrench } from "lucide-react";
+import { Bookmark, BriefcaseBusiness, Clock, Coins, LayoutDashboardIcon, Megaphone, Wrench } from "lucide-react";
 import type { NavItem } from "@/components/nav-main";
 import { sharedNavItems } from "@/components/shared-nav-items";
 
@@ -27,6 +27,11 @@ export const sidebarItems: NavItem[] = [
     title: "My Applications",
     url: "/app/worker/applications",
     icon: <BriefcaseBusiness />,
+  },
+  {
+    title: "Post to Hire",
+    url: "/app/worker/hire-posts",
+    icon: <Megaphone />,
   },
   {
     title: "Saved",

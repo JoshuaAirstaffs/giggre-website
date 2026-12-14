@@ -1,4 +1,4 @@
-import { Bookmark, Briefcase, Heart, LayoutDashboard, Wallet } from "lucide-react";
+import { Bookmark, Briefcase, Heart, LayoutDashboard, Megaphone, Wallet } from "lucide-react";
 import type { NavItem } from "@/components/nav-main";
 import { sharedNavItems } from "@/components/shared-nav-items";
 
@@ -30,6 +30,11 @@ export const sidebarItems: NavItem[] = [
     title: "Favorites",
     url: "/app/host/favorites",
     icon: <Heart />,
+  },
+  {
+    title: "Workers for Hire",
+    url: "/app/host/workers-for-hire",
+    icon: <Megaphone />,
   },
 ];
 
