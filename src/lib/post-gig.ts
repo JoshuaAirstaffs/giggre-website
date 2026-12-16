@@ -91,6 +91,14 @@ export interface CommonGigInput {
   deliveryPayer?: DeliveryPayer;
   receiverName?: string;
   receiverPhone?: string;
+  // Multi-stop delivery (Delivery Services category only) — `location`/
+  // `address` above stay the PICK-UP point, same convention as the
+  // single-dropoff fields above; these are the delivery-specific additions,
+  // parallel to (not replacing) dropoffLocation/deliveryPayer, which stay
+  // as-is for errand-style single-dropoff gigs elsewhere.
+  drops?: { location: GigLocation; address: string; place?: GigPlace | null; note?: string }[];
+  routeDistanceKm?: number; // total road distance, pickup → stop 1 → stop 2 → …
+  deliveryPayment?: { mode: "paid" | "abono"; abonoAmount?: number };
 }
 
 // Fields to write for a gig's drop-off + "who pays" — mirrors gig_route.dart's
@@ -165,6 +173,18 @@ function commonGigFields(input: CommonGigInput) {
     ...(input.customSkill ? { customSkill: true } : {}),
     ...(input.images?.length ? { images: input.images } : {}),
     ...routeFields(input, false),
+    ...(input.drops?.length
+      ? {
+          drops: input.drops.map((d) => ({
+            location: new GeoPoint(d.location.lat, d.location.lng),
+            address: d.address,
+            ...(d.place && Object.keys(d.place).length > 0 ? { place: d.place } : {}),
+            ...(d.note?.trim() ? { note: d.note.trim() } : {}),
+          })),
+          routeDistanceKm: input.routeDistanceKm,
+        }
+      : {}),
+    ...(input.deliveryPayment ? { deliveryPayment: input.deliveryPayment } : {}),
   };
 }
 

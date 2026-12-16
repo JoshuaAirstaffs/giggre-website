@@ -1,4 +1,4 @@
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 // Task types from the admin GSIN Library (gsin_task_types). A gig stores the
@@ -54,6 +54,63 @@ export async function loadGsinTaskTypes(): Promise<GsinTaskTypeOption[]> {
 
 export const fitsSkill = (t: GsinTaskTypeOption, skill?: string) =>
   !!skill?.trim() && t.skills.includes(skill.trim().toLowerCase());
+
+export interface GsinCategoryOption {
+  id: string;
+  name: string;
+  // Categories have no icon of their own in Firestore (gsin_categories has
+  // no `icon` field) — borrowed from the category's own subcategories the
+  // same way a skill's icon is borrowed (see loadSkillIcons below): first by
+  // subcategory name, case-insensitive, among those with an icon set.
+  iconUrl: string | null;
+}
+
+export async function loadGsinCategories(): Promise<GsinCategoryOption[]> {
+  try {
+    const [cats, subs] = await Promise.all([
+      getDocs(collection(db, "gsin_categories")),
+      getDocs(collection(db, "gsin_subcategories")),
+    ]);
+    const byCategory = new Map<string, { name: string; url: string }[]>();
+    for (const d of subs.docs) {
+      const data = d.data();
+      const categoryId = String(data.categoryId ?? "");
+      const url = iconifyUrl(data.icon);
+      if (!categoryId || !url) continue;
+      const list = byCategory.get(categoryId) ?? [];
+      list.push({ name: String(data.name ?? ""), url });
+      byCategory.set(categoryId, list);
+    }
+    return cats.docs
+      .map((d) => {
+        const options = (byCategory.get(d.id) ?? []).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+        return { id: d.id, name: String(d.data().name ?? d.id), iconUrl: options[0]?.url ?? null };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    console.warn("[gsin] could not load categories:", err);
+    return [];
+  }
+}
+
+export interface GsinSubcategoryOption {
+  id: string;
+  name: string;
+  // Unlike categories, subcategories do have their own `icon` field.
+  iconUrl: string | null;
+}
+
+export async function loadGsinSubcategories(categoryId: string): Promise<GsinSubcategoryOption[]> {
+  try {
+    const snap = await getDocs(query(collection(db, "gsin_subcategories"), where("categoryId", "==", categoryId)));
+    return snap.docs
+      .map((d) => ({ id: d.id, name: String(d.data().name ?? d.id), iconUrl: iconifyUrl(d.data().icon) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    console.warn("[gsin] could not load subcategories:", err);
+    return [];
+  }
+}
 
 // Mirrors SkillIconService in skill_icon_service.dart: a skill's icon is
 // whichever GSIN sub-category it maps to via a task type (skillIds, plus the

@@ -51,6 +51,14 @@ export function isOpenAwaitingGig(gig: Pick<HostGig, "gigType" | "status">): boo
   return gig.gigType === "open" && isActiveGigStatus(gig.status);
 }
 
+// Gigs don't carry a GSIN category/subcategory id — the multi-stop Delivery
+// Services posting flow (DeliveryGigForm) is the only path that ever writes
+// a non-empty `drops` array (see commonGigFields in post-gig.ts), so a
+// positive dropsCount is what uniquely identifies "a delivery gig" here.
+export function isDeliveryGig(gig: Pick<HostGig, "dropsCount">): boolean {
+  return gig.dropsCount > 0;
+}
+
 function toLatLng(geo: GeoPoint | undefined): { lat: number; lng: number } | null {
   return geo ? { lat: geo.latitude, lng: geo.longitude } : null;
 }
@@ -65,6 +73,7 @@ export interface HostGig {
   hourlyRate: number | null;
   currencyCode: string;
   address: string;
+  location: { lat: number; lng: number } | null;
   workerSlots: number;
   filledSlotCount: number;
   createdAt: Date | null;
@@ -73,6 +82,10 @@ export interface HostGig {
   // browse-gigs.ts) not yet accepted. Read straight off the same doc, so
   // this costs nothing extra even for the lightweight list fetch.
   applicantCount: number;
+  // Delivery Services only (see isDeliveryGig) — number of drop-offs and the
+  // computed road distance, both written only by DeliveryGigForm.
+  dropsCount: number;
+  routeDistanceKm: number | null;
 }
 
 // Statuses that mean a slot isn't actually occupied (mirrors
@@ -114,11 +127,14 @@ function toHostGig(id: string, data: Record<string, unknown>, gigType: GigTypeKe
     hourlyRate: (data.hourlyRate as number | undefined) ?? null,
     currencyCode: (data.currencyCode as string) ?? "USD",
     address: (data.address as string) ?? "",
+    location: toLatLng(data.location as GeoPoint | undefined),
     workerSlots,
     filledSlotCount,
     createdAt: (data.createdAt as Timestamp | undefined)?.toDate() ?? null,
     scheduledDate: (data.scheduledDate as Timestamp | undefined)?.toDate() ?? null,
     applicantCount: (data.applicants as unknown[] | undefined)?.length ?? 0,
+    dropsCount: (data.drops as unknown[] | undefined)?.length ?? 0,
+    routeDistanceKm: (data.routeDistanceKm as number | undefined) ?? null,
   };
 }
 
