@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { loadGoogleMapsLibrary, loadGoogleMarkerLibrary } from "@/lib/google-maps";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DROP_COLOR, PICKUP_COLOR, pickupPinIcon, pinIcon } from "@/app/app/host/my-gigs/post/components/use-delivery-route";
 import { cn } from "@/lib/utils";
 
 interface LatLng {
@@ -24,12 +25,26 @@ export interface TrackedWorker {
   destination: LatLng;
 }
 
+export interface RouteStopPin {
+  location: LatLng;
+  label: string;
+  done: boolean;
+}
+
 interface WorkerTrackingMapProps {
   workers: TrackedWorker[];
   // Overrides the map's own size classes (default h-56) — e.g. the delivery
   // tracking panel wants the same big h-80 lg:h-[44rem] frame as
   // DeliveryRouteMap/DeliveryBookingsMap instead of this compact default.
   mapClassName?: string;
+  // Static pins for a multi-stop delivery's whole route (pickup + every
+  // stop) — shown underneath whatever's live (the worker marker, its
+  // current destination, and the fetched road polyline), so the full route
+  // is visible even for legs that don't have a polyline yet, or stops the
+  // worker hasn't reached. Omit entirely for non-delivery gigs.
+  pickup?: LatLng;
+  pickupDone?: boolean;
+  stops?: RouteStopPin[];
 }
 
 interface RouteInfo {
@@ -160,13 +175,14 @@ function formatEta(seconds: number) {
 // 'working' on a route gig's drop-off leg) — the caller is expected to only
 // pass workers currently in one of those two states, each with the
 // destination that leg is actually heading to (pick-up vs. drop-off).
-export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrackingMapProps) {
+export default function WorkerTrackingMap({ workers, mapClassName, pickup, pickupDone, stops }: WorkerTrackingMapProps) {
   const [selectedId, setSelectedId] = useState<string | null>(() => workers[0]?.workerId ?? null);
   const units = useDistanceUnits(); // miles (US) or km
   const mapDivRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const destMarkerRef = useRef<google.maps.Marker | null>(null);
   const workerMarkerRef = useRef<google.maps.Marker | null>(null);
+  const routeMarkersRef = useRef<google.maps.Marker[]>([]);
   // Which worker `workerMarkerRef` currently depicts — lets the effect below
   // tell "same worker, just moved" (reuse the marker + icon) apart from
   // "a different worker got selected" (rebuild the icon for the new one).
@@ -229,12 +245,58 @@ export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrack
       workerMarkerRef.current?.setMap(null);
       polylineRef.current?.setMap(null);
       destMarkerRef.current?.setMap(null);
+      routeMarkersRef.current.forEach((m) => m.setMap(null));
+      routeMarkersRef.current = [];
     };
     // The map itself is created once per mount; the destination marker is
     // managed by the selected-worker effect below since it can differ per
     // worker (pick-up vs. drop-off leg).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A cheap, stable key so the static-pins effect below only re-runs when a
+  // point or its done state actually changes.
+  const routeKey = pickup
+    ? `${pickup.lat}:${pickup.lng}:${pickupDone}|${(stops ?? []).map((s) => `${s.location.lat}:${s.location.lng}:${s.done}`).join("|")}`
+    : "";
+
+  // Static pins for the whole route (pickup + every stop) — same pin art as
+  // the posting flow's route picker. Independent of which worker/leg is
+  // currently selected, so the full route stays visible even before a
+  // polyline loads for the current leg, or once there's nothing left to
+  // track live.
+  useEffect(() => {
+    if (!mapRef.current || !pickup) return;
+    let cancelled = false;
+    loadGoogleMarkerLibrary().then(({ Marker }) => {
+      if (cancelled || !mapRef.current) return;
+      routeMarkersRef.current.forEach((m) => m.setMap(null));
+      routeMarkersRef.current = [];
+
+      routeMarkersRef.current.push(
+        new Marker({
+          map: mapRef.current,
+          position: pickup,
+          icon: pickupPinIcon(pickupDone ? DROP_COLOR : PICKUP_COLOR),
+          title: "Pick-up",
+        })
+      );
+      (stops ?? []).forEach((stop) => {
+        routeMarkersRef.current.push(
+          new Marker({
+            map: mapRef.current!,
+            position: stop.location,
+            icon: pinIcon(stop.label, stop.done ? DROP_COLOR : PICKUP_COLOR),
+            title: `Stop ${stop.label}`,
+          })
+        );
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routeKey]);
 
   // Show/move the marker for whichever worker is currently selected.
   useEffect(() => {
@@ -277,7 +339,13 @@ export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrack
 
       // Destination pin — per selected worker, since a route gig's worker
       // can be heading to either leg's point (see TrackedWorker.destination).
-      if (destMarkerRef.current) {
+      // Skipped when the static route pins are in play (pickup/stops props)
+      // — the current leg's destination is already one of those pins, so a
+      // second marker would just sit on top of it.
+      if (pickup) {
+        destMarkerRef.current?.setMap(null);
+        destMarkerRef.current = null;
+      } else if (destMarkerRef.current) {
         destMarkerRef.current.setPosition(selectedWorker.destination);
       } else {
         destMarkerRef.current = new Marker({
@@ -297,6 +365,10 @@ export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrack
       const bounds = new google.maps.LatLngBounds();
       bounds.extend(selectedWorker.destination);
       bounds.extend(selectedWorker.location);
+      // Include the whole static route too, when there is one, so the host
+      // sees every stop at a glance instead of just the current leg.
+      if (pickup) bounds.extend(pickup);
+      (stops ?? []).forEach((stop) => bounds.extend(stop.location));
       mapRef.current.fitBounds(bounds, 48);
     });
     return () => {
@@ -316,6 +388,7 @@ export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrack
     selectedWorker?.destination.lat,
     selectedWorker?.destination.lng,
     ready,
+    routeKey,
   ]);
 
   // Fetch the road route for the selected worker only.

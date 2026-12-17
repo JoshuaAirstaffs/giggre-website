@@ -88,8 +88,13 @@ function StopRow({ marker, label, address, note, done, current, photoUrl }: Stop
       </span>
       <div className="min-w-0 flex-1">
         <p className={cn("text-sm font-medium text-ink", current && "text-host")}>{label}</p>
-        <p className="truncate text-xs text-muted">{address || "—"}</p>
-        {note && <p className="truncate text-xs text-muted italic">{note}</p>}
+        <p className="text-xs text-muted">{address || "—"}</p>
+        {note && (
+          <p className="text-xs text-muted">
+            <span className="font-medium">Note: </span>
+            <span className="italic">{note}</span>
+          </p>
+        )}
       </div>
       {photoUrl && (
         <a href={photoUrl} target="_blank" rel="noopener noreferrer" className="shrink-0">
@@ -422,6 +427,13 @@ export default function DeliveryTrackingPanel({ gig, onBack }: DeliveryTrackingP
                       w.status === "working"
                         ? (detail.drops[w.currentDropIndex]?.location ?? detail.location!)
                         : detail.location!,
+                  }))}
+                  pickup={detail.location}
+                  pickupDone={step > 0}
+                  stops={detail.drops.map((drop, i) => ({
+                    location: drop.location,
+                    label: `${i + 1}`,
+                    done: dropState(i) === "done",
                   }))}
                 />
               ) : detail.location ? (
