@@ -7,7 +7,9 @@
     "dev:prod": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=prod next dev",
     "dev:dev": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=dev next dev",
     "build": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=prod next build --webpack",
+    "build:dev": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=dev next build --webpack",
     "start": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=prod next start",
+    "start:dev": "cross-env NEXT_PUBLIC_FIREBASE_DB_ENV=dev next start",
     "lint": "eslint"
   },
   "dependencies": {
