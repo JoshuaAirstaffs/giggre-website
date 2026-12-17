@@ -21,7 +21,7 @@ export const DROP_COLOR = "#16a34a";
 // corner badge instead) — mirrors pickupPinIcon's package glyph so every pin
 // on the route reads as an icon first, with the number/letter as secondary
 // detail rather than the only thing on the pin.
-function pinIcon(label: string, color: string): google.maps.Icon {
+export function pinIcon(label: string, color: string): google.maps.Icon {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44"><path d="M17 0C7.611 0 0 7.611 0 17c0 11.75 17 27 17 27s17-15.25 17-27C34 7.611 26.389 0 17 0z" fill="${color}" stroke="white" stroke-width="2"/><circle cx="17" cy="17" r="11" fill="white"/><g transform="translate(9,9) scale(0.6667)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V3"/><path d="M5 3h13l-5 4 5 4H5"/></g><circle cx="25" cy="9" r="7" fill="${color}" stroke="white" stroke-width="1.5"/><text x="25" y="12" font-family="sans-serif" font-size="9" font-weight="700" text-anchor="middle" fill="white">${label}</text></svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
@@ -33,7 +33,7 @@ function pinIcon(label: string, color: string): google.maps.Icon {
 // Pickup gets a package glyph (lucide's "package" icon, scaled to fit the
 // pin's white circle) instead of a "P" label — drops keep their numbered
 // pinIcon() so the route order still reads at a glance.
-function pickupPinIcon(color: string): google.maps.Icon {
+export function pickupPinIcon(color: string): google.maps.Icon {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44"><path d="M17 0C7.611 0 0 7.611 0 17c0 11.75 17 27 17 27s17-15.25 17-27C34 7.611 26.389 0 17 0z" fill="${color}" stroke="white" stroke-width="2"/><circle cx="17" cy="17" r="11" fill="white"/><g transform="translate(9,9) scale(0.6667)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4 7.55 4.24"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></g></svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,

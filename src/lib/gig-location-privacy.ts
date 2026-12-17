@@ -2,6 +2,7 @@ import {
   FieldValue,
   GeoPoint,
   collection,
+  collectionGroup,
   doc,
   getDoc,
   onSnapshot,
@@ -164,6 +165,45 @@ export function subscribePendingLocationRequests(
         }))
       ),
     () => onData([])
+  );
+}
+
+export interface HostLocationRequest extends LocationRequest {
+  gigId: string;
+  gigCollection: string;
+  gigTitle: string;
+}
+
+// Host-wide version of subscribePendingLocationRequests — every pending
+// request across all of a host's gigs (quick_gigs/open_gigs/offered_gigs),
+// not just one gig's own subcollection. A request can arrive while the host
+// is anywhere in the app, not just on that one gig's detail page, so
+// LocationRequestToaster (a global, layout-mounted alert) uses this instead.
+// Needs a `location_requests` collectionGroup composite index on
+// (hostId, status) — see firestore.indexes.json in giggre_app. Every
+// `location_requests` doc already carries `hostId` (requestExactLocation
+// above), and firestore.rules' per-collection location_requests match
+// blocks (isGigHost) already cover a collectionGroup read of these, so no
+// rules change was needed.
+export function subscribeHostPendingLocationRequests(
+  hostId: string,
+  onData: (requests: HostLocationRequest[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collectionGroup(db, "location_requests"), where("hostId", "==", hostId), where("status", "==", "pending")),
+    (snap) =>
+      onData(
+        snap.docs.map((d) => ({
+          workerId: (d.data().workerId as string) ?? d.id,
+          workerName: (d.data().workerName as string) ?? "",
+          status: "pending",
+          gigId: d.data().gigId as string,
+          gigCollection: d.data().gigCollection as string,
+          gigTitle: (d.data().gigTitle as string) ?? "",
+        }))
+      ),
+    onError
   );
 }
 

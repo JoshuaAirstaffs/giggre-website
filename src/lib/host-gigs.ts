@@ -242,6 +242,11 @@ export interface HostGigWorkerEntry {
   // updating (but isn't cleared) once that leg ends, so this is only
   // meaningful to render during one of those two states.
   workerLocation: { lat: number; lng: number } | null;
+  // Multi-stop delivery gigs only (see HostGigDetail.drops) — which drop in
+  // that array the worker is currently heading to/completing, advanced by
+  // DeliveryJobScreen (delivery_job_screen.dart) as each stop is marked
+  // delivered. Meaningless (stays 0) on a non-delivery gig.
+  currentDropIndex: number;
   // Mandatory proof photos on a route gig (see lib/gig-route.ts) — written
   // by the worker's device at the arrived->working and working->task_complete
   // transitions (DeliveryPhotoService/working_ui.dart). Upload is
@@ -251,6 +256,12 @@ export interface HostGigWorkerEntry {
   pickupPhotoStatus: string | null;
   dropoffPhotoUrl: string | null;
   dropoffPhotoStatus: string | null;
+  // Multi-stop delivery gigs only (see HostGigDetail.drops) — one proof
+  // photo per stop, indexed the same as `drops` (delivery_photo_service.dart's
+  // DeliveryPhotoKind.stop(i) -> `dropoff_${i}PhotoUrl`), taken right before
+  // DeliveryJobScreen lets the worker mark that stop delivered. null entries
+  // mean that stop's photo hasn't uploaded (or wasn't taken) yet.
+  dropPhotoUrls: (string | null)[];
   // Set by confirmCashPayment once the host confirms cash was handed over
   // (status flips to 'payment') — lets the host re-open the QR/code screen
   // if they close it before the worker confirms, without generating a new
@@ -304,6 +315,12 @@ export interface HostGigCancellation {
   ticketId: string;
 }
 
+export interface HostGigDropDetail {
+  location: { lat: number; lng: number };
+  address: string;
+  note: string;
+}
+
 export interface HostGigDetail extends HostGig {
   hostName: string;
   description: string;
@@ -316,6 +333,11 @@ export interface HostGigDetail extends HostGig {
   dropoffLocation: { lat: number; lng: number } | null;
   dropoffAddress: string;
   routeDistanceKm: number | null;
+  // Delivery Services (multi-stop) gigs only — see isDeliveryGig/dropsCount.
+  // Ordered the same as posted (post-gig.ts); never blurred by location
+  // privacy (giggre_app's GigLocationPrivacy._exactFields excludes `drops`),
+  // so this is always the full address/coords regardless of overlay state.
+  drops: HostGigDropDetail[];
   deliveryPayer: DeliveryPayer | null;
   receiverName: string;
   receiverPhone: string;
@@ -418,6 +440,10 @@ async function buildHostGigDetail(
   workersRaw: { id: string; data: Record<string, unknown> }[],
   profileCache: Map<string, WorkerProfileSummary> = new Map()
 ): Promise<HostGigDetail> {
+  const dropsCount = Array.isArray(data.drops) ? data.drops.length : 0;
+  const dropPhotoUrlsFrom = (src: Record<string, unknown>): (string | null)[] =>
+    Array.from({ length: dropsCount }, (_, i) => (src[`dropoff_${i}PhotoUrl`] as string | undefined) ?? null);
+
   const workerSlots = (data.workerSlots as number | undefined) ?? 1;
   let workers: HostGigWorkerEntry[] = [];
   if (workerSlots > 1) {
@@ -430,12 +456,14 @@ async function buildHostGigDetail(
       skills: [],
       workStartedAt: (wd.workStartedAt as Timestamp | undefined)?.toDate() ?? null,
       workerLocation: toLatLng(wd.workerLocation as GeoPoint | undefined),
+      currentDropIndex: (wd.currentDropIndex as number | undefined) ?? 0,
       paymentCode: (wd.paymentCode as string | undefined) ?? null,
       durationSeconds: (wd.durationSeconds as number | undefined) ?? null,
       pickupPhotoUrl: (wd.pickupPhotoUrl as string | undefined) ?? null,
       pickupPhotoStatus: (wd.pickupPhotoStatus as string | undefined) ?? null,
       dropoffPhotoUrl: (wd.dropoffPhotoUrl as string | undefined) ?? null,
       dropoffPhotoStatus: (wd.dropoffPhotoStatus as string | undefined) ?? null,
+      dropPhotoUrls: dropPhotoUrlsFrom(wd),
       isVerified: false,
       ratingAsWorker: 0,
       ratingCount: 0,
@@ -462,12 +490,14 @@ async function buildHostGigDetail(
           skills: [],
           workStartedAt: (data.workStartedAt as Timestamp | undefined)?.toDate() ?? null,
           workerLocation: toLatLng(data.workerLocation as GeoPoint | undefined),
+          currentDropIndex: (data.currentDropIndex as number | undefined) ?? 0,
           paymentCode: (data.paymentCode as string | undefined) ?? null,
           durationSeconds: (data.durationSeconds as number | undefined) ?? null,
           pickupPhotoUrl: (data.pickupPhotoUrl as string | undefined) ?? null,
           pickupPhotoStatus: (data.pickupPhotoStatus as string | undefined) ?? null,
           dropoffPhotoUrl: (data.dropoffPhotoUrl as string | undefined) ?? null,
           dropoffPhotoStatus: (data.dropoffPhotoStatus as string | undefined) ?? null,
+          dropPhotoUrls: dropPhotoUrlsFrom(data),
           isVerified: false,
           ratingAsWorker: 0,
           ratingCount: 0,
@@ -619,6 +649,15 @@ async function buildHostGigDetail(
     })(),
     dropoffAddress: (data.dropoffAddress as string) ?? "",
     routeDistanceKm: (data.routeDistanceKm as number | undefined) ?? null,
+    drops: (
+      (data.drops as { location?: GeoPoint; address?: string; note?: string }[] | undefined) ?? []
+    )
+      .filter((d): d is { location: GeoPoint; address?: string; note?: string } => d.location instanceof GeoPoint)
+      .map((d) => ({
+        location: { lat: d.location.latitude, lng: d.location.longitude },
+        address: d.address ?? "",
+        note: d.note ?? "",
+      })),
     deliveryPayer: (data.deliveryPayer as DeliveryPayer | undefined) ?? null,
     receiverName: (data.receiverName as string) ?? "",
     receiverPhone: (data.receiverPhone as string) ?? "",

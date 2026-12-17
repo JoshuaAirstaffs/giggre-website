@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { loadGoogleMapsLibrary, loadGoogleMarkerLibrary } from "@/lib/google-maps";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 interface LatLng {
   lat: number;
@@ -25,6 +26,10 @@ export interface TrackedWorker {
 
 interface WorkerTrackingMapProps {
   workers: TrackedWorker[];
+  // Overrides the map's own size classes (default h-56) — e.g. the delivery
+  // tracking panel wants the same big h-80 lg:h-[44rem] frame as
+  // DeliveryRouteMap/DeliveryBookingsMap instead of this compact default.
+  mapClassName?: string;
 }
 
 interface RouteInfo {
@@ -155,7 +160,7 @@ function formatEta(seconds: number) {
 // 'working' on a route gig's drop-off leg) — the caller is expected to only
 // pass workers currently in one of those two states, each with the
 // destination that leg is actually heading to (pick-up vs. drop-off).
-export default function WorkerTrackingMap({ workers }: WorkerTrackingMapProps) {
+export default function WorkerTrackingMap({ workers, mapClassName }: WorkerTrackingMapProps) {
   const [selectedId, setSelectedId] = useState<string | null>(() => workers[0]?.workerId ?? null);
   const units = useDistanceUnits(); // miles (US) or km
   const mapDivRef = useRef<HTMLDivElement>(null);
@@ -380,7 +385,7 @@ export default function WorkerTrackingMap({ workers }: WorkerTrackingMapProps) {
         </div>
       )}
 
-      <div className="relative h-56 w-full overflow-hidden rounded-lg border border-input">
+      <div className={cn("relative h-56 w-full overflow-hidden rounded-lg border border-input", mapClassName)}>
         <div ref={mapDivRef} className="h-full w-full" />
 
         {!ready && !loadError && (

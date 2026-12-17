@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { motion } from "framer-motion";
 import { History, Plus, Search, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +13,7 @@ import { capitalize, payLabel } from "@/lib/gig-format";
 import { fetchHostGigs, isActiveGigStatus, isDeliveryGig, type HostGig } from "@/lib/host-gigs";
 import { cn } from "@/lib/utils";
 import DeliveryBookingsMap from "./DeliveryBookingsMap";
+import DeliveryTrackingPanel from "./DeliveryTrackingPanel";
 
 function formatStatus(status: string) {
   return capitalize(status.replace(/_/g, " "));
@@ -23,6 +23,14 @@ interface BookingRowProps {
   gig: HostGig;
   highlighted: boolean;
   index: number;
+  // Both active and history rows open the same DeliveryTrackingPanel within
+  // this dashboard instead of linking out to the old single-destination
+  // gig-detail page, which has no idea what `drops`/`currentDropIndex` are
+  // — see that panel's own comment. The panel already renders whatever's
+  // appropriate for a finished booking (its static DeliveryStopsMap, the
+  // Gig Complete/invoice/payment history, etc.), so history needs no
+  // separate "old page" path anymore.
+  onTrack: (gig: HostGig) => void;
 }
 
 // A dense, table-like row (status dot + title + right-aligned pay) instead
@@ -32,19 +40,20 @@ interface BookingRowProps {
 // list and the map read as one consistent status language. Fades/slides in
 // with a slight per-row stagger, same pattern GsinOptionGrid uses for its
 // category tiles, capped so a long list doesn't take forever to finish.
-function BookingRow({ gig, highlighted, index }: BookingRowProps) {
+function BookingRow({ gig, highlighted, index, onTrack }: BookingRowProps) {
   const active = isActiveGigStatus(gig.status);
+  const rowClassName = cn(
+    "flex w-full items-center gap-2 px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent",
+    highlighted && "bg-host-tint"
+  );
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.3) }}>
-      <Link
-        href={`/app/host/my-gigs/${gig.gigType}/${gig.id}`}
-        className={cn("flex items-center gap-2 px-2.5 py-2 text-sm transition-colors hover:bg-accent", highlighted && "bg-host-tint")}
-      >
+      <button type="button" onClick={() => onTrack(gig)} className={rowClassName}>
         <span className={cn("size-1.5 shrink-0 rounded-full", active ? "bg-[#16a34a]" : "bg-[#9ca3af]")} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate font-medium text-ink">{gig.title}</span>
         <span className="shrink-0 text-xs text-muted tabular-nums">{formatStatus(gig.status)}</span>
         <span className="shrink-0 text-xs font-medium text-ink tabular-nums">{payLabel(gig.currencyCode, gig)}</span>
-      </Link>
+      </button>
     </motion.div>
   );
 }
@@ -65,7 +74,7 @@ export default function DeliveryDashboard({ onCreateNew }: DeliveryDashboardProp
   const [loadError, setLoadError] = useState(false);
   const [historySearch, setHistorySearch] = useState("");
   const [historyDate, setHistoryDate] = useState("");
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [trackedGig, setTrackedGig] = useState<HostGig | null>(null);
 
   useEffect(() => {
     if (!uid) return;
@@ -130,7 +139,7 @@ export default function DeliveryDashboard({ onCreateNew }: DeliveryDashboardProp
             ) : (
               <div className="divide-y divide-input rounded-md border border-input">
                 {active.map((gig, i) => (
-                  <BookingRow key={gig.id} gig={gig} highlighted={gig.id === highlightedId} index={i} />
+                  <BookingRow key={gig.id} gig={gig} highlighted={gig.id === trackedGig?.id} index={i} onTrack={setTrackedGig} />
                 ))}
               </div>
             )}
@@ -175,7 +184,7 @@ export default function DeliveryDashboard({ onCreateNew }: DeliveryDashboardProp
             ) : (
               <div className="divide-y divide-input rounded-md border border-input">
                 {history.map((gig, i) => (
-                  <BookingRow key={gig.id} gig={gig} highlighted={gig.id === highlightedId} index={i} />
+                  <BookingRow key={gig.id} gig={gig} highlighted={gig.id === trackedGig?.id} index={i} onTrack={setTrackedGig} />
                 ))}
               </div>
             )}
@@ -185,13 +194,19 @@ export default function DeliveryDashboard({ onCreateNew }: DeliveryDashboardProp
 
       {/* Wide map column — same shell as DeliveryGigForm's map card, so
           switching between this dashboard and the posting form doesn't
-          visually jump around. */}
+          visually jump around. Swaps to the live tracking panel for one
+          booking once the host picks an active one, instead of navigating
+          away to the old gig-detail page. */}
       <div className="mt-3 lg:sticky lg:top-6 lg:mt-0 lg:min-w-0 lg:flex-1">
-        <Card size="sm">
-          <CardContent>
-            <DeliveryBookingsMap gigs={gigs ?? []} onSelect={(gig) => setHighlightedId(gig.id)} />
-          </CardContent>
-        </Card>
+        {trackedGig ? (
+          <DeliveryTrackingPanel gig={trackedGig} onBack={() => setTrackedGig(null)} />
+        ) : (
+          <Card size="sm">
+            <CardContent>
+              <DeliveryBookingsMap gigs={gigs ?? []} onSelect={setTrackedGig} />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
