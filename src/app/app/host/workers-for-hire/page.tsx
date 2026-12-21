@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import TitlePage from "@/components/TitlePage";
 import JoshDiv from "@/components/DivAnimation";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
@@ -69,6 +71,8 @@ export default function WorkersForHirePage() {
   const [people, setPeople] = useState<Map<string, GroupPerson>>(new Map());
 
   const [skill, setSkill] = useState<string | null>(null);
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+  const [skillQuery, setSkillQuery] = useState("");
   const [distance, setDistance] = useState<number | null>(10);
   const [posted, setPosted] = useState<Posted>("any");
   const [sort, setSort] = useState<Sort>("newest");
@@ -103,6 +107,11 @@ export default function WorkersForHirePage() {
     return [...set].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   }, [posts, skill]);
 
+  const filteredSkillOptions = useMemo(() => {
+    const q = skillQuery.trim().toLowerCase();
+    return q ? availableSkills.filter((s) => s.toLowerCase().includes(q)) : availableSkills;
+  }, [availableSkills, skillQuery]);
+
   const rangeKm = distance == null ? null : units.toKm(distance);
   const filtered = useMemo(
     () => filterAndSortHirePosts(posts ?? [], { skill, rangeKm, posted, sort }),
@@ -118,21 +127,65 @@ export default function WorkersForHirePage() {
       ) : (
         <div className="mx-auto mt-6 max-w-xl space-y-4">
           <Card>
-            <CardContent className="space-y-3 py-4">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" className={chipClass(skill === null)} onClick={() => setSkill(null)}>
-                  Any skill
-                </button>
-                {availableSkills.map((s) => (
-                  <button key={s} type="button" className={chipClass(skill === s)} onClick={() => setSkill(skill === s ? null : s)}>
-                    <SkillIcon skillName={s} size={12} />
-                    {s}
-                    {skill === s && <Check className="size-3" />}
-                  </button>
-                ))}
-              </div>
-
+            <CardContent className="py-4">
               <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-1.5">
+                  <Label className="text-xs text-muted">Skill</Label>
+                  <Popover
+                    open={skillPickerOpen}
+                    onOpenChange={(open) => {
+                      setSkillPickerOpen(open);
+                      if (!open) setSkillQuery("");
+                    }}
+                  >
+                    <PopoverTrigger
+                      render={<button type="button" />}
+                      className="flex h-8 min-w-36 items-center gap-1.5 rounded-full border border-hairline bg-transparent px-3 text-xs font-medium text-muted-foreground hover:bg-accent data-[state=open]:border-worker data-[state=open]:bg-worker-tint data-[state=open]:text-(--worker-text)"
+                    >
+                      {skill && <SkillIcon skillName={skill} size={12} />}
+                      <span className="flex-1 truncate text-left">{skill ?? "Any skill"}</span>
+                      <ChevronsUpDown className="size-3 shrink-0" />
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-64 p-0">
+                      <div className="p-2">
+                        <Input autoFocus value={skillQuery} onChange={(e) => setSkillQuery(e.target.value)} placeholder="Search skills" />
+                      </div>
+                      <div className="max-h-64 overflow-y-auto border-t border-border">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSkill(null);
+                            setSkillPickerOpen(false);
+                          }}
+                          className={cn("flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent", skill === null && "bg-worker-tint")}
+                        >
+                          <span className="flex-1">Any skill</span>
+                          {skill === null && <Check className="size-4 shrink-0 text-(--worker-text)" />}
+                        </button>
+                        {filteredSkillOptions.length > 0 ? (
+                          filteredSkillOptions.map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => {
+                                setSkill(skill === s ? null : s);
+                                setSkillPickerOpen(false);
+                              }}
+                              className={cn("flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent", skill === s && "bg-worker-tint")}
+                            >
+                              <SkillIcon skillName={s} size={14} />
+                              <span className="flex-1 truncate">{s}</span>
+                              {skill === s && <Check className="size-4 shrink-0 text-(--worker-text)" />}
+                            </button>
+                          ))
+                        ) : (
+                          <p className="p-3 text-center text-xs text-muted">No skills match.</p>
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+
                 <div className="flex items-center gap-1.5">
                   <Label className="text-xs text-muted">Distance</Label>
                   {DISTANCE_STOPS.map((stop) => (
