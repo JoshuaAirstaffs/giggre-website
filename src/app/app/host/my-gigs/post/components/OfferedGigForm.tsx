@@ -8,11 +8,12 @@ import { SkillSelect, isCustomSkill } from "./SkillSelect";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, ChevronsUpDown, Star, Users, UserSearch, X } from "lucide-react";
+import { Check, ChevronsUpDown, FileText, ListChecks, MapPin, Star, Users, UserSearch, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAppSelector } from "@/store/hooks";
 import { fetchSkillNames } from "@/lib/browse-gigs";
@@ -409,34 +410,59 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
   );
 
   return (
-    <div className="space-y-4">
+    <div className="lg:flex lg:items-start lg:gap-4">
       {limitDialog}
-      <p className="text-sm text-muted">
-        Offered gigs go directly to the worker(s) you choose — each one can accept or decline.
-      </p>
 
-      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          <CommonGigDetails
-            fields={fields}
-            setField={setField}
-            currencyCode={currencyCode}
-            afterBudget={editGig ? recipientSummary : workerPicker}
-            workerSlotsField={
-              <div className="flex h-8 items-center rounded-lg border border-input bg-input/50 px-2.5 text-sm text-muted-foreground">
-                {editGig?.workerSlots ?? selectedWorkers.length}
-              </div>
-            }
-          />
+      {/* Narrow field column — same shape as DeliveryGigForm's sidebar, just
+          with Offered Gig's own fields in place of the delivery-specific ones. */}
+      <div className="space-y-3 lg:w-[23rem] lg:shrink-0">
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
+              Gig details
+            </CardTitle>
+            <CardDescription>Offered gigs go directly to the worker(s) you choose — each one can accept or decline.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CommonGigDetails
+              fields={fields}
+              setField={setField}
+              currencyCode={currencyCode}
+              afterBudget={editGig ? recipientSummary : workerPicker}
+              workerSlotsField={
+                <div className="flex h-8 items-center rounded-lg border border-input bg-input/50 px-2.5 text-sm text-muted-foreground">
+                  {editGig?.workerSlots ?? selectedWorkers.length}
+                </div>
+              }
+            />
+          </CardContent>
+        </Card>
 
-          <SkillSelect value={skillRequired} onChange={setSkillRequired} skills={skills} />
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
+              Skill &amp; task type
+            </CardTitle>
+            <CardDescription>The skill this gig needs, what kind of task it is, and optional photos.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <SkillSelect value={skillRequired} onChange={setSkillRequired} skills={skills} />
+            <TaskTypeSelect value={taskTypeId} onChange={setTaskTypeId} customValue={customTaskType} onCustomChange={setCustomTaskType} skill={skillRequired} onAvailable={setHasTaskTypes} disabled={!!editGig} />
+            {!editGig && <GigPhotosInput files={photos} onChange={setPhotos} />}
+          </CardContent>
+        </Card>
 
-          <TaskTypeSelect value={taskTypeId} onChange={setTaskTypeId} customValue={customTaskType} onCustomChange={setCustomTaskType} skill={skillRequired} onAvailable={setHasTaskTypes} disabled={!!editGig} />
-
-          {!editGig && <GigPhotosInput files={photos} onChange={setPhotos} />}
-
-          <div className="space-y-1.5">
-            <Label>Experience level</Label>
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <UserSearch className="size-4 text-muted-foreground" aria-hidden="true" />
+              Experience level
+            </CardTitle>
+            <CardDescription>The experience level the worker(s) you offer this to should have.</CardDescription>
+          </CardHeader>
+          <CardContent>
             <div className="flex gap-2">
               {EXPERIENCE_LEVEL_OPTIONS.map((opt) => (
                 <button
@@ -453,34 +479,52 @@ export default function OfferedGigForm({ preselectedWorker, editGig }: OfferedGi
                 </button>
               ))}
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        <CommonGigSchedule
-          fields={fields}
-          setField={setField}
-          setLocation={setLocation}
-          locating={locating}
-          captureLocation={captureLocation}
-          isRouteGig={isRouteGig}
-          setDropoffLocation={setDropoffLocation}
-          dropoffLocating={dropoffLocating}
-          captureDropoffLocation={captureDropoffLocation}
-        />
+        <div className="space-y-1.5">
+          <Button
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="w-full p-6 bg-(--offered-start) text-white hover:bg-(--offered-end)"
+          >
+            {editGig ? (submitting ? "Saving…" : "Save Changes") : submitting ? "Posting…" : "Offer Gig"}
+          </Button>
+          {!editGig && lastGigId && (
+            <p className="text-center text-xs text-muted">
+              Gig ID (offered_gigs): <code className="font-mono">{lastGigId}</code>
+            </p>
+          )}
+        </div>
       </div>
 
-      <Button
-        onClick={handleSubmit}
-        disabled={submitting}
-        className="w-full p-6 bg-(--offered-start) text-white hover:bg-(--offered-end)"
-      >
-        {editGig ? (submitting ? "Saving…" : "Save Changes") : submitting ? "Posting…" : "Offer Gig"}
-      </Button>
-      {!editGig && lastGigId && (
-        <p className="text-xs text-muted">
-          Gig ID (offered_gigs): <code className="font-mono">{lastGigId}</code>
-        </p>
-      )}
+      {/* Wide sticky column — mirrors DeliveryGigForm's map column; here it's
+          the schedule/location card (which already contains its own small map
+          via CommonGigSchedule's LocationMapPicker). */}
+      <div className="mt-3 lg:sticky lg:top-6 lg:mt-0 lg:min-w-0 lg:flex-1">
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
+              Schedule &amp; location
+            </CardTitle>
+            <CardDescription>When this happens, and where the worker needs to be.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CommonGigSchedule
+              fields={fields}
+              setField={setField}
+              setLocation={setLocation}
+              locating={locating}
+              captureLocation={captureLocation}
+              isRouteGig={isRouteGig}
+              setDropoffLocation={setDropoffLocation}
+              dropoffLocating={dropoffLocating}
+              captureDropoffLocation={captureDropoffLocation}
+            />
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

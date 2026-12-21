@@ -3,41 +3,43 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Sparkles, Users, UserSearch } from "lucide-react";
 import TitlePage from "@/components/TitlePage";
 import JoshDiv from "@/components/DivAnimation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { fetchGigForEdit, type EditGigData } from "@/lib/post-gig";
+import { fetchGigForEdit, fetchWorkerByUid, type EditGigData, type WorkerLookupResult } from "@/lib/post-gig";
 import CategoryGrid from "./components/CategoryGrid";
 import GsinOptionGrid, { GsinIcon } from "./components/GsinOptionGrid";
 import DeliveryDashboard from "./components/DeliveryDashboard";
 import DeliveryGigForm from "./components/DeliveryGigForm";
+import QuickGigForm from "./components/QuickGigForm";
+import OpenGigForm from "./components/OpenGigForm";
+import OfferedGigForm from "./components/OfferedGigForm";
 import { loadGsinSubcategories, type GsinCategoryOption, type GsinSubcategoryOption } from "@/lib/gsin-task-types";
 
-// The only category with a real form so far — see proud-honking-pnueli.md.
-// Matched by name since GsinCategoryOption has no admin-assigned type/kind.
-const DELIVERY_CATEGORY_NAME = "delivery services";
-// Quick/Open/Offered gig posting is hidden for now — new posting flow in
-// progress. Commented out (not deleted) so it's easy to bring back.
-// import { Sparkles, Users, UserSearch } from "lucide-react";
-// import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-// import { fetchWorkerByUid, type WorkerLookupResult } from "@/lib/post-gig";
-// import QuickGigForm from "./components/QuickGigForm";
-// import OpenGigForm from "./components/OpenGigForm";
-// import OfferedGigForm from "./components/OfferedGigForm";
-
-// const TAB_VALUES = new Set(["quick", "open", "offered"]);
+// The only category with a dedicated dashboard+map flow — see
+// proud-honking-pnueli.md. Matched by name since GsinCategoryOption has no
+// admin-assigned type/kind — a substring check rather than an exact match,
+// since admins can (and did, in prod) name this category "Delivery &
+// Courier" rather than the dev-seed name "Delivery Services". Every other
+// category falls back to the Quick/Open/Offered tabs below, styled with the
+// same sidebar+map layout.
+function isDeliveryCategory(name: string | undefined): boolean {
+  return !!name && name.trim().toLowerCase().includes("delivery");
+}
+const TAB_VALUES = new Set(["quick", "open", "offered"]);
 const EDIT_GIG_TYPES = new Set(["open", "offered"]);
 
 function PostGigPageContent() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
-  // const workerId = searchParams.get("workerId");
+  const workerId = searchParams.get("workerId");
   const editId = searchParams.get("editId");
-  // const defaultTab = tabParam && TAB_VALUES.has(tabParam) ? tabParam : "quick";
-  // const [preselectedWorker, setPreselectedWorker] = useState<WorkerLookupResult | null>(null);
+  const defaultTab = tabParam && TAB_VALUES.has(tabParam) ? tabParam : "quick";
+  const [preselectedWorker, setPreselectedWorker] = useState<WorkerLookupResult | null>(null);
   const [editGig, setEditGig] = useState<EditGigData | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<GsinCategoryOption | null>(null);
   const [selectedSubcategory, setSelectedSubcategory] = useState<GsinSubcategoryOption | null>(null);
@@ -75,19 +77,20 @@ function PostGigPageContent() {
 
   // Arriving from the Favorites page's "Quick Offer" button
   // (?tab=offered&workerId=...) — re-fetch that worker fresh rather than
-  // threading their whole profile through the URL.
-  // useEffect(() => {
-  //   if (!workerId) return;
-  //   let cancelled = false;
-  //   fetchWorkerByUid(workerId)
-  //     .then((worker) => {
-  //       if (!cancelled) setPreselectedWorker(worker);
-  //     })
-  //     .catch((err) => console.error("Failed to load preselected worker:", err));
-  //   return () => {
-  //     cancelled = true;
-  //   };
-  // }, [workerId]);
+  // threading their whole profile through the URL. Skips category selection
+  // entirely, same as editing does below.
+  useEffect(() => {
+    if (!workerId) return;
+    let cancelled = false;
+    fetchWorkerByUid(workerId)
+      .then((worker) => {
+        if (!cancelled) setPreselectedWorker(worker);
+      })
+      .catch((err) => console.error("Failed to load preselected worker:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [workerId]);
 
   // Arriving from a gig's detail page "Edit" button (?tab=open|offered&editId=...)
   // — fetched here (not inside the form) so OpenGigForm/OfferedGigForm, keyed
@@ -114,6 +117,11 @@ function PostGigPageContent() {
     };
   }, [editId, tabParam]);
 
+  // Editing, or a preselected worker from "Quick Offer" — both bypass the
+  // category picker entirely and jump straight to the relevant tab, same as
+  // before the GSIN category/subcategory step existed.
+  const skipCategoryPicker = !!editId || !!workerId;
+
   return (
     <JoshDiv>
       <TitlePage
@@ -121,149 +129,179 @@ function PostGigPageContent() {
         description={editGig ? `Editing "${editGig.title}"` : "Choose how you want to get this job done"}
       />
 
-      {/* Quick/Open/Offered gig posting is hidden for now — new posting
-          flow in progress. Commented out (not deleted) so it's easy to
-          bring back.
-      <div className="mx-auto mt-6 max-w-6xl">
-        <Tabs defaultValue={defaultTab}>
-          <TabsList className="bg-secondary">
-            <TabsTrigger value="quick" className="gap-1.5 data-active:bg-(--quick-start) data-active:text-white">
-              <Sparkles className="size-3.5" />
-              Quick
-            </TabsTrigger>
-            <TabsTrigger value="open" className="gap-1.5 data-active:bg-worker data-active:text-white">
-              <Users className="size-3.5" />
-              Open
-            </TabsTrigger>
-            <TabsTrigger value="offered" className="gap-1.5 data-active:bg-(--offered-start) data-active:text-white">
-              <UserSearch className="size-3.5" />
-              Offered
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="quick" className="mt-4">
-            <QuickGigForm />
-          </TabsContent>
-
-          <TabsContent value="open" className="mt-4">
-            <OpenGigForm key={editGig?.gigId ?? "none"} editGig={editGig} />
-          </TabsContent>
-
-          <TabsContent value="offered" className="mt-4">
-            <OfferedGigForm
-              key={editGig?.gigId ?? preselectedWorker?.uid ?? "none"}
-              preselectedWorker={preselectedWorker}
-              editGig={editGig}
-            />
-          </TabsContent>
-        </Tabs>
-      </div>
-      */}
-
-      <div className="mt-6 max-w-2xl space-y-6">
-        <AnimatePresence mode="wait" initial={true}>
-          {selectedSubcategory && selectedCategory ? (
-            <motion.div
-              key="chip"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
-              className="flex items-center gap-2 rounded-lg border border-input bg-card p-2.5"
-            >
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-host-tint text-(--host-text)">
-                <GsinIcon iconUrl={selectedSubcategory.iconUrl ?? selectedCategory.iconUrl} />
-              </div>
-              <p className="min-w-0 flex-1 truncate text-sm">
-                <span className="font-medium text-ink">{selectedSubcategory.name}</span>
-                <span className="text-muted"> · {selectedCategory.name}</span>
-              </p>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setSubcategoryModalOpen(true)}>
-                Change
-              </Button>
-            </motion.div>
-          ) : (
-            <motion.div key="grid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-              <CategoryGrid
-                onSelect={(category, subcategory) => {
-                  setSelectedCategory(category);
-                  setSelectedSubcategory(subcategory);
-                  setShowDeliveryForm(false);
-                }}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {selectedSubcategory && selectedCategory?.name.trim().toLowerCase() !== DELIVERY_CATEGORY_NAME && (
-          <p className="text-sm text-muted">The posting form for this category isn&apos;t ready yet — check back soon.</p>
-        )}
-      </div>
-
-      <Dialog open={subcategoryModalOpen} onOpenChange={setSubcategoryModalOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Change subcategory</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <GsinOptionGrid
-              options={siblingSubcategories}
-              selectedId={selectedSubcategory?.id}
-              onSelect={(subcategory) => {
-                setSelectedSubcategory(subcategory);
-                setSubcategoryModalOpen(false);
-                setShowDeliveryForm(false);
-              }}
-              emptyMessage="No other subcategories are set up yet."
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="w-full"
-              onClick={() => {
-                setSelectedCategory(null);
-                setSelectedSubcategory(null);
-                setSubcategoryModalOpen(false);
-                setShowDeliveryForm(false);
-              }}
-            >
-              Pick a different category instead
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Full-width, unlike the step-indicator/category column above — both
-          the dashboard and the form are two-column layouts (narrow field/list
-          sidebar + a large map that uses the rest of the available width),
-          so centering them in a capped column would just waste space the
-          map could use on large screens. */}
-      {selectedSubcategory && selectedCategory?.name.trim().toLowerCase() === DELIVERY_CATEGORY_NAME && (
+      {skipCategoryPicker ? (
         <div className="mt-6">
-          <AnimatePresence mode="wait" initial={true}>
-            {showDeliveryForm ? (
-              <motion.div
-                key="form"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.25 }}
-                className="space-y-4"
-              >
-                <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => setShowDeliveryForm(false)}>
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                  Back to deliveries
-                </Button>
-                <DeliveryGigForm />
-              </motion.div>
-            ) : (
-              <motion.div key="dashboard" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }}>
-                <DeliveryDashboard onCreateNew={() => setShowDeliveryForm(true)} />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <Tabs defaultValue={defaultTab}>
+            <TabsList className="bg-secondary">
+              <TabsTrigger value="quick" className="gap-1.5 data-active:bg-(--quick-start) data-active:text-white">
+                <Sparkles className="size-3.5" />
+                Quick
+              </TabsTrigger>
+              <TabsTrigger value="open" className="gap-1.5 data-active:bg-worker data-active:text-white">
+                <Users className="size-3.5" />
+                Open
+              </TabsTrigger>
+              <TabsTrigger value="offered" className="gap-1.5 data-active:bg-(--offered-start) data-active:text-white">
+                <UserSearch className="size-3.5" />
+                Offered
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="quick" className="mt-4">
+              <QuickGigForm />
+            </TabsContent>
+
+            <TabsContent value="open" className="mt-4">
+              <OpenGigForm key={editGig?.gigId ?? "none"} editGig={editGig} />
+            </TabsContent>
+
+            <TabsContent value="offered" className="mt-4">
+              <OfferedGigForm
+                key={editGig?.gigId ?? preselectedWorker?.uid ?? "none"}
+                preselectedWorker={preselectedWorker}
+                editGig={editGig}
+              />
+            </TabsContent>
+          </Tabs>
         </div>
+      ) : (
+        <>
+          <div className="mt-6 max-w-2xl space-y-6">
+            <AnimatePresence mode="wait" initial={true}>
+              {selectedSubcategory && selectedCategory ? (
+                <motion.div
+                  key="chip"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2 }}
+                  className="flex items-center gap-2 rounded-lg border border-input bg-card p-2.5"
+                >
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-host-tint text-(--host-text)">
+                    <GsinIcon iconUrl={selectedSubcategory.iconUrl ?? selectedCategory.iconUrl} />
+                  </div>
+                  <p className="min-w-0 flex-1 truncate text-sm">
+                    <span className="font-medium text-ink">{selectedSubcategory.name}</span>
+                    <span className="text-muted"> · {selectedCategory.name}</span>
+                  </p>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setSubcategoryModalOpen(true)}>
+                    Change
+                  </Button>
+                </motion.div>
+              ) : (
+                <motion.div key="grid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
+                  <CategoryGrid
+                    onSelect={(category, subcategory) => {
+                      setSelectedCategory(category);
+                      setSelectedSubcategory(subcategory);
+                      setShowDeliveryForm(false);
+                    }}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <Dialog open={subcategoryModalOpen} onOpenChange={setSubcategoryModalOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Change subcategory</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-3">
+                <GsinOptionGrid
+                  options={siblingSubcategories}
+                  selectedId={selectedSubcategory?.id}
+                  onSelect={(subcategory) => {
+                    setSelectedSubcategory(subcategory);
+                    setSubcategoryModalOpen(false);
+                    setShowDeliveryForm(false);
+                  }}
+                  emptyMessage="No other subcategories are set up yet."
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => {
+                    setSelectedCategory(null);
+                    setSelectedSubcategory(null);
+                    setSubcategoryModalOpen(false);
+                    setShowDeliveryForm(false);
+                  }}
+                >
+                  Pick a different category instead
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {/* Full-width, unlike the step-indicator/category column above —
+              both the delivery dashboard/form and the Quick/Open/Offered tabs
+              below are two-column layouts (narrow field/list sidebar + a
+              large map that uses the rest of the available width), so
+              centering them in a capped column would just waste space the
+              map could use on large screens. */}
+          {selectedSubcategory && isDeliveryCategory(selectedCategory?.name) && (
+            <div className="mt-6">
+              <AnimatePresence mode="wait" initial={true}>
+                {showDeliveryForm ? (
+                  <motion.div
+                    key="form"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.25 }}
+                    className="space-y-4"
+                  >
+                    <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => setShowDeliveryForm(false)}>
+                      <ChevronLeft className="size-4" aria-hidden="true" />
+                      Back to deliveries
+                    </Button>
+                    <DeliveryGigForm />
+                  </motion.div>
+                ) : (
+                  <motion.div key="dashboard" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }}>
+                    <DeliveryDashboard onCreateNew={() => setShowDeliveryForm(true)} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {selectedSubcategory && !isDeliveryCategory(selectedCategory?.name) && (
+            <div className="mt-6">
+              <Tabs defaultValue={defaultTab}>
+                <TabsList className="bg-secondary">
+                  <TabsTrigger value="quick" className="gap-1.5 data-active:bg-(--quick-start) data-active:text-white">
+                    <Sparkles className="size-3.5" />
+                    Quick
+                  </TabsTrigger>
+                  <TabsTrigger value="open" className="gap-1.5 data-active:bg-worker data-active:text-white">
+                    <Users className="size-3.5" />
+                    Open
+                  </TabsTrigger>
+                  <TabsTrigger value="offered" className="gap-1.5 data-active:bg-(--offered-start) data-active:text-white">
+                    <UserSearch className="size-3.5" />
+                    Offered
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="quick" className="mt-4">
+                  <QuickGigForm />
+                </TabsContent>
+
+                <TabsContent value="open" className="mt-4">
+                  <OpenGigForm />
+                </TabsContent>
+
+                <TabsContent value="offered" className="mt-4">
+                  <OfferedGigForm />
+                </TabsContent>
+              </Tabs>
+            </div>
+          )}
+        </>
       )}
     </JoshDiv>
   );
