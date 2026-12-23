@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, Sparkles, Users, UserSearch } from "lucide-react";
+import { ChevronLeft, Sparkles, Users, UserSearch, type LucideIcon } from "lucide-react";
 import TitlePage from "@/components/TitlePage";
 import JoshDiv from "@/components/DivAnimation";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import DeliveryGigForm from "./components/DeliveryGigForm";
 import QuickGigForm from "./components/QuickGigForm";
 import OpenGigForm from "./components/OpenGigForm";
 import OfferedGigForm from "./components/OfferedGigForm";
-import { loadGsinSubcategories, type GsinCategoryOption, type GsinSubcategoryOption } from "@/lib/gsin-task-types";
+import { loadGsinSubcategories, type GigTypeKey, type GsinCategoryOption, type GsinSubcategoryOption } from "@/lib/gsin-task-types";
 
 // The only category with a dedicated dashboard+map flow — see
 // proud-honking-pnueli.md. Matched by name since GsinCategoryOption has no
@@ -32,6 +32,16 @@ function isDeliveryCategory(name: string | undefined): boolean {
 }
 const TAB_VALUES = new Set(["quick", "open", "offered"]);
 const EDIT_GIG_TYPES = new Set(["open", "offered"]);
+
+// Every gig type, in display order — filtered per sub-category down to
+// whichever one(s) an admin allowed (GsinSubcategoryOption.allowedGigTypes,
+// set in the GSIN Library; null means unrestricted, i.e. all three).
+const ALL_GIG_TYPES: GigTypeKey[] = ["quick", "open", "offered"];
+const GIG_TYPE_TABS: { value: GigTypeKey; label: string; icon: LucideIcon; activeClass: string }[] = [
+  { value: "quick", label: "Quick", icon: Sparkles, activeClass: "data-active:bg-(--quick-start) data-active:text-white" },
+  { value: "open", label: "Open", icon: Users, activeClass: "data-active:bg-worker data-active:text-white" },
+  { value: "offered", label: "Offered", icon: UserSearch, activeClass: "data-active:bg-(--offered-start) data-active:text-white" },
+];
 
 function PostGigPageContent() {
   const searchParams = useSearchParams();
@@ -121,6 +131,14 @@ function PostGigPageContent() {
   // category picker entirely and jump straight to the relevant tab, same as
   // before the GSIN category/subcategory step existed.
   const skipCategoryPicker = !!editId || !!workerId;
+
+  // Which gig type tabs the selected sub-category's admin-set restriction
+  // allows (see GIG_TYPE_TABS above) — recomputed whenever the host picks a
+  // different sub-category.
+  const allowedGigTypes = selectedSubcategory?.allowedGigTypes ?? ALL_GIG_TYPES;
+  const subcategoryTabs = GIG_TYPE_TABS.filter((t) => allowedGigTypes.includes(t.value));
+  const subcategoryDefaultTab =
+    tabParam && allowedGigTypes.includes(tabParam as GigTypeKey) ? tabParam : (subcategoryTabs[0]?.value ?? "quick");
 
   return (
     <JoshDiv>
@@ -271,33 +289,36 @@ function PostGigPageContent() {
 
           {selectedSubcategory && !isDeliveryCategory(selectedCategory?.name) && (
             <div className="mt-6">
-              <Tabs defaultValue={defaultTab}>
+              {/* Keyed by sub-category so switching to one with a different
+                  allowed-gig-types set remounts with the right defaultValue
+                  instead of keeping a now-hidden tab "selected" underneath. */}
+              <Tabs key={selectedSubcategory.id} defaultValue={subcategoryDefaultTab}>
                 <TabsList className="bg-secondary">
-                  <TabsTrigger value="quick" className="gap-1.5 data-active:bg-(--quick-start) data-active:text-white">
-                    <Sparkles className="size-3.5" />
-                    Quick
-                  </TabsTrigger>
-                  <TabsTrigger value="open" className="gap-1.5 data-active:bg-worker data-active:text-white">
-                    <Users className="size-3.5" />
-                    Open
-                  </TabsTrigger>
-                  <TabsTrigger value="offered" className="gap-1.5 data-active:bg-(--offered-start) data-active:text-white">
-                    <UserSearch className="size-3.5" />
-                    Offered
-                  </TabsTrigger>
+                  {subcategoryTabs.map(({ value, label, icon: Icon, activeClass }) => (
+                    <TabsTrigger key={value} value={value} className={`gap-1.5 ${activeClass}`}>
+                      <Icon className="size-3.5" />
+                      {label}
+                    </TabsTrigger>
+                  ))}
                 </TabsList>
 
-                <TabsContent value="quick" className="mt-4">
-                  <QuickGigForm />
-                </TabsContent>
+                {subcategoryTabs.some((t) => t.value === "quick") && (
+                  <TabsContent value="quick" className="mt-4">
+                    <QuickGigForm />
+                  </TabsContent>
+                )}
 
-                <TabsContent value="open" className="mt-4">
-                  <OpenGigForm />
-                </TabsContent>
+                {subcategoryTabs.some((t) => t.value === "open") && (
+                  <TabsContent value="open" className="mt-4">
+                    <OpenGigForm />
+                  </TabsContent>
+                )}
 
-                <TabsContent value="offered" className="mt-4">
-                  <OfferedGigForm />
-                </TabsContent>
+                {subcategoryTabs.some((t) => t.value === "offered") && (
+                  <TabsContent value="offered" className="mt-4">
+                    <OfferedGigForm />
+                  </TabsContent>
+                )}
               </Tabs>
             </div>
           )}

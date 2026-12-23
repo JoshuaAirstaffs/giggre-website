@@ -93,18 +93,35 @@ export async function loadGsinCategories(): Promise<GsinCategoryOption[]> {
   }
 }
 
+// Which gig type(s) a host can post in a sub-category — set by an admin in
+// the GSIN Library (giggre-admin's gsin_subcategories.allowedGigTypes).
+// Missing/null means unrestricted, same as every sub-category before this
+// field existed.
+export type GigTypeKey = "quick" | "open" | "offered";
+const GIG_TYPE_KEYS: GigTypeKey[] = ["quick", "open", "offered"];
+
 export interface GsinSubcategoryOption {
   id: string;
   name: string;
   // Unlike categories, subcategories do have their own `icon` field.
   iconUrl: string | null;
+  allowedGigTypes: GigTypeKey[] | null;
 }
 
 export async function loadGsinSubcategories(categoryId: string): Promise<GsinSubcategoryOption[]> {
   try {
     const snap = await getDocs(query(collection(db, "gsin_subcategories"), where("categoryId", "==", categoryId)));
     return snap.docs
-      .map((d) => ({ id: d.id, name: String(d.data().name ?? d.id), iconUrl: iconifyUrl(d.data().icon) }))
+      .map((d) => {
+        const raw = d.data().allowedGigTypes;
+        const allowedGigTypes = Array.isArray(raw) ? raw.filter((g): g is GigTypeKey => GIG_TYPE_KEYS.includes(g)) : null;
+        return {
+          id: d.id,
+          name: String(d.data().name ?? d.id),
+          iconUrl: iconifyUrl(d.data().icon),
+          allowedGigTypes: allowedGigTypes && allowedGigTypes.length > 0 ? allowedGigTypes : null,
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
   } catch (err) {
     console.warn("[gsin] could not load subcategories:", err);

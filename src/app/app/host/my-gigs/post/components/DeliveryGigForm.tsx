@@ -30,7 +30,7 @@ import {
 } from "@/lib/post-gig";
 import { startAutoSearch } from "@/lib/quick-gig-matching";
 import { calcDeliveryFee, loadDeliveryRate, type DeliveryRate } from "@/lib/delivery-pricing";
-import { cn, currencySymbol } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { SkillSelect } from "./SkillSelect";
 import DeliveryRouteMap from "./DeliveryRouteMap";
 import DeliveryStopsList from "./DeliveryStopsList";
@@ -49,8 +49,10 @@ const GIG_TYPE_OPTIONS: { value: DeliveryGigType; label: string }[] = [
 
 // Posts a multi-stop Delivery Services gig — the demo-modeled flow (see the
 // plan at proud-honking-pnueli.md): a pickup + N drop-offs, a computed fee
-// the worker keeps 100% of, and an optional "worker fronts the item cost"
-// toggle (mirrors the demo's `pay.mode` paid/abono). The demo only ever
+// the worker keeps 100% of. Items must already be paid for: the worker only
+// delivers and never fronts or collects money for goods (no escrow behind
+// it), so the demo's "worker pays for the items" (abono) mode isn't offered;
+// every gig posts deliveryPayment { mode: "paid" }. The demo only ever
 // dispatches to "any available rider" (Quick), but the host can also post it
 // as Open (workers apply, host picks) or Offered (host picks the worker up
 // front) — same three gig types every other category already has, just with
@@ -64,8 +66,6 @@ export default function DeliveryGigForm() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const route = useDeliveryRoute(hostLocation);
-  const [payMode, setPayMode] = useState<"paid" | "abono">("paid");
-  const [abonoAmount, setAbonoAmount] = useState("");
   const [rate, setRate] = useState<DeliveryRate>(DEFAULT_RATE);
   const [submitting, setSubmitting] = useState(false);
 
@@ -134,7 +134,6 @@ export default function DeliveryGigForm() {
 
   const stopCount = route.drops.length;
   const fee = useMemo(() => (stopCount > 0 ? calcDeliveryFee(rate, route.km, stopCount) : 0), [rate, route.km, stopCount]);
-  const abonoAmt = Math.max(0, parseFloat(abonoAmount) || 0);
 
   const unsubscribeSearchRef = useRef<(() => void) | null>(null);
   useEffect(() => () => unsubscribeSearchRef.current?.(), []);
@@ -164,8 +163,6 @@ export default function DeliveryGigForm() {
   function resetForm() {
     setTitle("");
     setDescription("");
-    setPayMode("paid");
-    setAbonoAmount("");
     setRequiredSkill("");
     setExperienceLevel("entry");
     setSelectedWorker(null);
@@ -177,7 +174,6 @@ export default function DeliveryGigForm() {
     if (!title.trim()) return toast.error("Add a title so workers know what the gig is.");
     if (!description.trim()) return toast.error("Add a short description of what's being delivered.");
     if (route.drops.length === 0) return toast.error("Add at least one drop-off.");
-    if (payMode === "abono" && abonoAmt <= 0) return toast.error("Enter how much the worker will pay for the items.");
     if (gigType !== "quick" && requiredSkill.trim().length < 2) {
       return toast.error("Choose the skill this gig needs, or type it under Other.");
     }
@@ -204,7 +200,7 @@ export default function DeliveryGigForm() {
       scheduledDate: null,
       drops: route.drops.map((d) => ({ location: d.location, address: d.address, place: d.place, note: d.note })),
       routeDistanceKm: route.km,
-      deliveryPayment: payMode === "abono" ? ({ mode: "abono" as const, abonoAmount: abonoAmt }) : ({ mode: "paid" as const }),
+      deliveryPayment: { mode: "paid" as const },
     };
 
     setSubmitting(true);
@@ -239,7 +235,6 @@ export default function DeliveryGigForm() {
   const canSubmit =
     !!route.pickup &&
     route.drops.length > 0 &&
-    (payMode !== "abono" || abonoAmt > 0) &&
     (gigType === "quick" || requiredSkill.trim().length >= 2) &&
     (gigType !== "offered" || !!selectedWorker) &&
     !submitting;
@@ -250,13 +245,11 @@ export default function DeliveryGigForm() {
     ? "Set the pick-up point to continue."
     : route.drops.length === 0
       ? "Add at least one drop-off to continue."
-      : payMode === "abono" && abonoAmt <= 0
-        ? "Enter how much the worker will pay for the items."
-        : gigType !== "quick" && requiredSkill.trim().length < 2
-          ? "Choose the skill this gig needs."
-          : gigType === "offered" && !selectedWorker
-            ? "Choose a worker to offer this gig to."
-            : null;
+      : gigType !== "quick" && requiredSkill.trim().length < 2
+        ? "Choose the skill this gig needs."
+        : gigType === "offered" && !selectedWorker
+          ? "Choose a worker to offer this gig to."
+          : null;
 
   return (
     <div className="lg:flex lg:items-start lg:gap-4">
@@ -331,68 +324,12 @@ export default function DeliveryGigForm() {
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
               <Wallet className="size-4 text-muted-foreground" aria-hidden="true" />
-              Payment for the items
+              Items must be paid for before pick-up
             </CardTitle>
-            <CardDescription>Let the worker know whether you&apos;ve already paid, or they&apos;ll need to.</CardDescription>
+            <CardDescription>
+              The worker only delivers. They won&apos;t buy anything or collect money for the items, only their delivery fee.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex gap-2" role="group" aria-label="Payment for the items">
-              <button
-                type="button"
-                aria-pressed={payMode === "paid"}
-                onClick={() => setPayMode("paid")}
-                className={cn(
-                  "min-h-10 flex-1 rounded-md border px-3 py-2 text-sm font-medium transition-colors",
-                  payMode === "paid" ? "border-host bg-host-tint text-(--host-text)" : "border-input text-ink hover:bg-accent"
-                )}
-              >
-                Already paid
-              </button>
-              <button
-                type="button"
-                aria-pressed={payMode === "abono"}
-                onClick={() => setPayMode("abono")}
-                className={cn(
-                  "min-h-10 flex-1 rounded-md border px-3 py-2 text-sm font-medium transition-colors",
-                  payMode === "abono" ? "border-host bg-host-tint text-(--host-text)" : "border-input text-ink hover:bg-accent"
-                )}
-              >
-                Worker pays for the items
-              </button>
-            </div>
-            <AnimatePresence initial={false}>
-              {payMode === "abono" && (
-                <motion.div
-                  key="abono-amount"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="overflow-hidden"
-                >
-                  <div className="space-y-1">
-                    <Label htmlFor="delivery-abono-amount">Item amount</Label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">{currencySymbol(currencyCode)}</span>
-                      <Input
-                        id="delivery-abono-amount"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={abonoAmount}
-                        onChange={(e) => setAbonoAmount(e.target.value)}
-                        placeholder="0.00"
-                        className="pl-7"
-                      />
-                    </div>
-                    <p className="text-xs text-muted">
-                      The worker pays the store this amount, then you repay the worker{fee > 0 ? ` ${currencySymbol(currencyCode)}${fee.toFixed(2)} fee + the item amount` : ""}.
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </CardContent>
         </Card>
 
         <Card size="sm">

@@ -3,14 +3,29 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { LayoutGrid } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import type { GigTypeKey } from "@/lib/gsin-task-types";
+import { GIG_TYPE_BADGE_CLASSES } from "@/lib/earnings";
+
+// Labels for the badge row below — only ever set on subcategories (an
+// admin-restricted GsinSubcategoryOption.allowedGigTypes), never on
+// categories, so category cards never render one. Spelled out in full
+// rather than abbreviated ("O" for Open read as a zero at a glance). Colors
+// reuse the site's existing quick/open/offered color coding (see
+// GIG_TYPE_BADGE_CLASSES) instead of inventing new ones.
+const GIG_TYPE_LABEL: Record<GigTypeKey, string> = { quick: "Quick", open: "Open", offered: "Offered" };
 
 interface GsinOption {
   id: string;
   name: string;
   iconUrl: string | null;
+  // Which gig type(s) an admin restricted this one to (GSIN Library) — only
+  // ever present on subcategories. null/absent means unrestricted, so no
+  // badge is shown.
+  allowedGigTypes?: GigTypeKey[] | null;
 }
 
 export function GsinIcon({ iconUrl, size = 20 }: { iconUrl: string | null; size?: number }) {
@@ -43,7 +58,7 @@ export default function GsinOptionGrid<T extends GsinOption>({ options, selected
     return (
       <div className="flex flex-wrap gap-3">
         {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="h-32 w-36 rounded-xl" />
+          <Skeleton key={i} className="h-32 w-36 shrink-0 rounded-xl" />
         ))}
       </div>
     );
@@ -57,6 +72,7 @@ export default function GsinOptionGrid<T extends GsinOption>({ options, selected
     <div className="flex flex-wrap gap-3">
       {options.map((option, index) => {
         const selected = option.id === selectedId;
+        const restricted = option.allowedGigTypes && option.allowedGigTypes.length > 0 ? option.allowedGigTypes : null;
         return (
           <motion.div
             key={option.id}
@@ -76,7 +92,7 @@ export default function GsinOptionGrid<T extends GsinOption>({ options, selected
                 }
               }}
               className={cn(
-                "flex h-32 w-36 shrink-0 cursor-pointer flex-col items-center justify-center gap-2 border-2 px-4 py-3 text-center transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                "flex min-h-32 w-36 shrink-0 cursor-pointer flex-col items-center justify-center gap-2 border-2 px-4 py-3 text-center transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 selected ? "border-host bg-host-tint" : "border-transparent"
               )}
             >
@@ -89,6 +105,15 @@ export default function GsinOptionGrid<T extends GsinOption>({ options, selected
                 <GsinIcon iconUrl={option.iconUrl} />
               </div>
               <p className={cn("line-clamp-2 text-xs leading-[1.4] font-medium", selected ? "text-(--host-text)" : "text-ink")}>{option.name}</p>
+              {restricted && (
+                <div className="flex flex-wrap items-center justify-center gap-1" title={`Only posted as: ${restricted.map((t) => GIG_TYPE_LABEL[t]).join(", ")}`}>
+                  {restricted.map((t) => (
+                    <Badge key={t} className={cn("h-4 px-1.5 text-[10px] font-medium", GIG_TYPE_BADGE_CLASSES[t])}>
+                      {GIG_TYPE_LABEL[t]}
+                    </Badge>
+                  ))}
+                </div>
+              )}
             </Card>
           </motion.div>
         );
