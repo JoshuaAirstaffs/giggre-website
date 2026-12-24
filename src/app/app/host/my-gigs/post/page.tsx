@@ -184,7 +184,7 @@ function PostGigPageContent() {
         </div>
       ) : (
         <>
-          <div className="mt-6 max-w-2xl space-y-6">
+          <div className="mt-6 space-y-6">
             <AnimatePresence mode="wait" initial={true}>
               {selectedSubcategory && selectedCategory ? (
                 <motion.div
@@ -193,7 +193,7 @@ function PostGigPageContent() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.2 }}
-                  className="flex items-center gap-2 rounded-lg border border-input bg-card p-2.5"
+                  className="flex max-w-2xl items-center gap-2 rounded-lg border border-input bg-card p-2.5"
                 >
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-host-tint text-(--host-text)">
                     <GsinIcon iconUrl={selectedSubcategory.iconUrl ?? selectedCategory.iconUrl} />
@@ -228,6 +228,7 @@ function PostGigPageContent() {
               <div className="space-y-3">
                 <GsinOptionGrid
                   options={siblingSubcategories}
+                  showGigTypes
                   selectedId={selectedSubcategory?.id}
                   onSelect={(subcategory) => {
                     setSelectedSubcategory(subcategory);

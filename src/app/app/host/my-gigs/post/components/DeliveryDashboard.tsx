@@ -199,7 +199,12 @@ export default function DeliveryDashboard({ onCreateNew }: DeliveryDashboardProp
           away to the old gig-detail page. */}
       <div className="mt-3 lg:sticky lg:top-6 lg:mt-0 lg:min-w-0 lg:flex-1">
         {trackedGig ? (
-          <DeliveryTrackingPanel gig={trackedGig} onBack={() => setTrackedGig(null)} />
+          // key={trackedGig.id} forces a remount when the host switches
+          // straight from one tracked gig to another (without going back to
+          // the list first) — otherwise this panel's internal dialog state
+          // (paymentTarget, viewInvoiceId, …) would carry over from the
+          // previous gig.
+          <DeliveryTrackingPanel key={trackedGig.id} gig={trackedGig} onBack={() => setTrackedGig(null)} />
         ) : (
           <Card size="sm">
             <CardContent>

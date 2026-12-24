@@ -56,6 +56,10 @@ interface CashPaymentDialogProps {
   // The approved work-invoice amount, when there is one — replaces the
   // calculated amount as the default (the host can still override it).
   defaultAmount?: number | null;
+  // Open straight on "Rate Your Worker" — used when the gig completed
+  // without this dialog (an auto-completed delivery; see
+  // hooks/use-rate-after-completion.ts).
+  startAtRating?: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -63,7 +67,7 @@ function formatCode(code: string) {
   return `${code.slice(0, 3)}  ${code.slice(3)}`;
 }
 
-export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenChange }: CashPaymentDialogProps) {
+export default function CashPaymentDialog({ gig, worker, defaultAmount, startAtRating = false, onOpenChange }: CashPaymentDialogProps) {
   const authUid = useAppSelector((root) => root.user.authUser?.uid);
   const myName = useAppSelector((root) => root.user.profile?.name) || "Host";
 
@@ -94,6 +98,16 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
   // device confirms with a plain "Cash received" tap, so this skips
   // straight to a single confirm step, then rating.
   const isReceiverPays = gig?.deliveryPayer === "receiver";
+  // Multi-stop Delivery Services gig (see isDeliveryGig/dropsCount in
+  // host-gigs.ts) — the worker is always paid their delivery fee in cash at
+  // pick-up, before the route even starts (functions/src/
+  // deliveryAutoComplete.ts auto-completes these once the final stop is
+  // delivered). There's nothing left to confirm in the app by the time this
+  // dialog could open, so it skips "Select Payment Method"/"Confirm Cash
+  // Payment" entirely and goes straight to rating — even if it got opened
+  // through the normal "Gig Complete" button during a brief race before
+  // auto-complete lands.
+  const isMultiStopDelivery = (gig?.drops.length ?? 0) > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -101,7 +115,7 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
     // to it. Re-viewing an already-generated code is handled by the separate
     // ViewPaymentCodeDialog instead, so this always starts a fresh flow.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStep(isReceiverPays ? "confirm" : "method");
+    setStep(startAtRating || isMultiStopDelivery ? "rating" : isReceiverPays ? "confirm" : "method");
     setPaymentCode(null);
     setEditingAmount(false);
     setOverrideAmount(null);
@@ -111,7 +125,7 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
     setSelectedStars(0);
     setSelectedTags([]);
     setComment("");
-  }, [gig?.id, worker?.workerId, open, isReceiverPays]);
+  }, [gig?.id, worker?.workerId, open, isReceiverPays, isMultiStopDelivery, startAtRating]);
 
   // The worker confirming receipt (mobile-only for now) flips their status
   // past 'payment' — move straight to rating them once that happens while
@@ -235,11 +249,17 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
   const amount = gig ? salary(gig.currencyCode, effectiveAmount) : "";
   // Mirrors DeliveryPayment.payerLabel in delivery_payment.dart.
   const payerLabel = gig?.receiverName?.trim() || "the receiver";
+  // Belt-and-suspenders on top of the reset effect above: every dialog below
+  // gates on this instead of raw `step`, so a multi-stop delivery gig can
+  // NEVER render "method"/"confirm"/"code" — even if `step` somehow still
+  // held one of those values (e.g. carried over from before this component's
+  // props settled) — only ever "rating".
+  const effectiveStep: Step = isMultiStopDelivery ? "rating" : step;
 
   return (
     <>
       <Dialog
-        open={open && step === "method"}
+        open={open && effectiveStep === "method"}
         onOpenChange={(next) => {
           if (!next) onOpenChange(false);
         }}
@@ -320,7 +340,7 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
       </Dialog>
 
       <AlertDialog
-        open={open && step === "confirm"}
+        open={open && effectiveStep === "confirm"}
         onOpenChange={(next) => {
           if (next || confirming) return;
           // Receiver-pays has no "method" step to fall back to (it's always
@@ -383,7 +403,7 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
       </AlertDialog>
 
       <Dialog
-        open={open && step === "code"}
+        open={open && effectiveStep === "code"}
         onOpenChange={(next) => {
           if (!next) onOpenChange(false);
         }}
@@ -441,7 +461,7 @@ export default function CashPaymentDialog({ gig, worker, defaultAmount, onOpenCh
       </AlertDialog>
 
       <AlertDialog
-        open={open && step === "rating"}
+        open={open && effectiveStep === "rating"}
         onOpenChange={(next) => {
           if (!next && !submittingRating) onOpenChange(false);
         }}

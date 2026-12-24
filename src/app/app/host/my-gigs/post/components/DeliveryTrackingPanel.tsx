@@ -22,13 +22,13 @@ import {
 } from "@/lib/host-gigs";
 import { cn } from "@/lib/utils";
 import { useFavoriteWorkerIds } from "@/hooks/use-favorite-worker-ids";
+import { useRateAfterCompletion } from "@/hooks/use-rate-after-completion";
 import { useAppSelector } from "@/store/hooks";
 import CashPaymentDialog from "../../components/CashPaymentDialog";
 import LocationRequestsCard from "../../components/LocationRequestsCard";
-import ViewPaymentCodeDialog from "../../components/ViewPaymentCodeDialog";
 import WorkerTrackingMap from "../../components/WorkerTrackingMap";
 import DeliveryStopsMap from "./DeliveryStopsMap";
-import { HostInvoiceReviewDialog, InvoiceDialog, ViewInvoiceButton } from "@/components/WorkInvoice";
+import { InvoiceDialog, ViewInvoiceButton } from "@/components/WorkInvoice";
 import { INVOICE_COLLECTIONS, invoiceId } from "@/lib/invoices";
 
 function initials(name: string) {
@@ -127,18 +127,22 @@ interface DeliveryTrackingPanelProps {
 export default function DeliveryTrackingPanel({ gig, onBack }: DeliveryTrackingPanelProps) {
   const [detail, setDetail] = useState<HostGigDetail | null>(null);
   const [loadError, setLoadError] = useState(false);
-  // Same "review invoice -> cash payment" chain as the regular gig-detail
-  // page (page.tsx) — "Gig Complete" opens the host's review of the
-  // worker's invoice first; approving it sets the payment dialog's default
-  // amount.
-  const [reviewTarget, setReviewTarget] = useState<HostGigWorkerEntry | null>(null);
-  const [invoiceAmount, setInvoiceAmount] = useState<number | null>(null);
+  // The worker is paid cash at pick-up (functions/src/deliveryAutoComplete.ts
+  // auto-completes once the final stop is delivered), so the only thing this
+  // dialog is ever opened for here is rating the worker afterward — no
+  // "Gig Complete"/invoice-review/payment-method chain in this panel.
   const [paymentTarget, setPaymentTarget] = useState<HostGigWorkerEntry | null>(null);
-  const [viewCodeTarget, setViewCodeTarget] = useState<HostGigWorkerEntry | null>(null);
+  const [rateOnly, setRateOnly] = useState(false);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [favoritingId, setFavoritingId] = useState<string | null>(null);
 
   const hostId = useAppSelector((root) => root.user.authUser?.uid);
+  // Completed without the payment dialog (auto-completed delivery): ask the
+  // host to rate the worker once.
+  useRateAfterCompletion(detail, hostId, (w) => {
+    setRateOnly(true);
+    setPaymentTarget(w);
+  }, paymentTarget === null);
   const favoriteIds = useFavoriteWorkerIds(hostId);
 
   async function handleToggleFavorite(w: HostGigWorkerEntry) {
@@ -339,37 +343,11 @@ export default function DeliveryTrackingPanel({ gig, onBack }: DeliveryTrackingP
                     </div>
                   )}
 
-                  {worker?.status === "task_complete" && (
-                    <div className="border-t border-hairline pt-3">
-                      {detail.deliveryPayer === "receiver" && (
-                        <p className="mb-2 text-xs text-muted">
-                          Item delivered. Check the drop-off photo, then confirm the delivery.{" "}
-                          {detail.receiverName?.trim() || "The receiver"} pays {worker.workerName}{" "}
-                          {salary(detail.currencyCode, payableAmountForWorker(detail, worker))} cash.
-                        </p>
-                      )}
-                      <Button
-                        size="sm"
-                        onClick={() => setReviewTarget(worker)}
-                        className="bg-(--success-start) text-white hover:bg-(--success-end)"
-                      >
-                        Gig Complete
-                      </Button>
-                    </div>
-                  )}
-                  {worker?.status === "payment" && worker.paymentCode && (
-                    <div className="border-t border-hairline pt-3">
-                      <Button size="sm" variant="outline" onClick={() => setViewCodeTarget(worker)}>
-                        Show Payment Code
-                      </Button>
-                    </div>
-                  )}
-                  {worker?.status === "payment" && !worker.paymentCode && detail.deliveryPayer === "receiver" && (
+                  {(worker?.status === "task_complete" || worker?.status === "payment") && (
                     <div className="border-t border-hairline pt-3">
                       <p className="text-xs text-muted">
-                        Waiting for the cash — {worker.workerName} is collecting{" "}
-                        {salary(detail.currencyCode, payableAmountForWorker(detail, worker))} from{" "}
-                        {detail.receiverName?.trim() || "the receiver"} and will confirm when paid.
+                        {worker.workerName} is paid in cash at pick-up, so this gig completes automatically — no action
+                        needed.
                       </p>
                     </div>
                   )}
@@ -457,27 +435,13 @@ export default function DeliveryTrackingPanel({ gig, onBack }: DeliveryTrackingP
         </div>
       </div>
 
-      <HostInvoiceReviewDialog
-        invoiceId={reviewTarget ? invoiceId(INVOICE_COLLECTIONS[gig.gigType], gig.id, reviewTarget.workerId) : null}
-        onDecision={(decision) => {
-          setInvoiceAmount(decision.kind === "approved" ? decision.amount : null);
-          setPaymentTarget(reviewTarget);
-          setReviewTarget(null);
-        }}
-        onOpenChange={(open) => {
-          if (!open) setReviewTarget(null);
-        }}
-      />
-
       <CashPaymentDialog
         gig={detail}
         worker={paymentTarget}
-        defaultAmount={invoiceAmount}
+        defaultAmount={null}
+        startAtRating={rateOnly}
         onOpenChange={(open) => {
-          if (!open) {
-            setPaymentTarget(null);
-            setInvoiceAmount(null);
-          }
+          if (!open) setPaymentTarget(null);
         }}
       />
 
@@ -486,14 +450,6 @@ export default function DeliveryTrackingPanel({ gig, onBack }: DeliveryTrackingP
         viewerIsWorker={false}
         onOpenChange={(open) => {
           if (!open) setViewInvoiceId(null);
-        }}
-      />
-
-      <ViewPaymentCodeDialog
-        workerName={viewCodeTarget?.workerName ?? null}
-        paymentCode={viewCodeTarget?.paymentCode ?? null}
-        onOpenChange={(open) => {
-          if (!open) setViewCodeTarget(null);
         }}
       />
     </div>

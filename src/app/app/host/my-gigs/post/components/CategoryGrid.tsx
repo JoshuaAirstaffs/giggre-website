@@ -62,6 +62,7 @@ export default function CategoryGrid({ onSelect }: CategoryGridProps) {
         </div>
         <GsinOptionGrid
           options={subcategories}
+          showGigTypes
           onSelect={(subcategory) => onSelect(selectedCategory, subcategory)}
           emptyMessage="No subcategories are set up yet."
         />

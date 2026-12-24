@@ -75,6 +75,7 @@ import {
 import { setPostAgainPrefill } from "@/lib/post-again";
 import type { ExperienceLevel } from "@/lib/post-gig";
 import { useFavoriteWorkerIds } from "@/hooks/use-favorite-worker-ids";
+import { useRateAfterCompletion } from "@/hooks/use-rate-after-completion";
 import { useAppSelector } from "@/store/hooks";
 import CancelGigDialog from "../../components/CancelGigDialog";
 import CashPaymentDialog from "../../components/CashPaymentDialog";
@@ -231,6 +232,8 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
   const [keepLookingTime, setKeepLookingTime] = useState("");
   const [settingKeepLooking, setSettingKeepLooking] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<HostGigWorkerEntry | null>(null);
+  // True when paymentTarget was set only to rate (gig already completed).
+  const [rateOnly, setRateOnly] = useState(false);
   const [savingTemplateFor, setSavingTemplateFor] = useState<HostGigDetail | null>(null);
   const [cancellingGig, setCancellingGig] = useState<HostGigDetail | null>(null);
   const [viewCodeTarget, setViewCodeTarget] = useState<HostGigWorkerEntry | null>(null);
@@ -251,6 +254,12 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
   const prevWorkerStatusesRef = useRef<Map<string, string> | null>(null);
 
   const hostId = useAppSelector((root) => root.user.authUser?.uid);
+  // Completed without the payment dialog (auto-completed delivery): ask the
+  // host to rate the worker once.
+  useRateAfterCompletion(gig, hostId, (w) => {
+    setRateOnly(true);
+    setPaymentTarget(w);
+  }, paymentTarget === null);
   const favoriteIds = useFavoriteWorkerIds(hostId);
 
   const gigType = isGigType(rawGigType) ? rawGigType : null;
@@ -767,7 +776,19 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     </div>
                                   </div>
                                 )}
-                                {w.status === "task_complete" && (
+                                {(w.status === "task_complete" || w.status === "payment") && gig.drops.length > 0 && (
+                                  // Multi-stop Delivery Services gig — the worker is paid cash at
+                                  // pick-up (functions/src/deliveryAutoComplete.ts auto-completes
+                                  // once the final stop is delivered), so there's nothing left to
+                                  // confirm here; no "Gig Complete"/payment-code step at all.
+                                  <div className="mt-2 border-t border-hairline pt-2">
+                                    <p className="text-xs text-muted">
+                                      {w.workerName} is paid in cash at pick-up, so this gig completes automatically —
+                                      no action needed.
+                                    </p>
+                                  </div>
+                                )}
+                                {w.status === "task_complete" && gig.drops.length === 0 && (
                                   <div className="mt-2 border-t border-hairline pt-2">
                                     {gig.deliveryPayer === "receiver" && (
                                       <p className="mb-2 text-xs text-muted">
@@ -785,14 +806,14 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
                                     </Button>
                                   </div>
                                 )}
-                                {w.status === "payment" && w.paymentCode && (
+                                {w.status === "payment" && gig.drops.length === 0 && w.paymentCode && (
                                   <div className="mt-2 border-t border-hairline pt-2">
                                     <Button size="sm" variant="outline" onClick={() => setViewCodeTarget(w)}>
                                       Show Payment Code
                                     </Button>
                                   </div>
                                 )}
-                                {w.status === "payment" && !w.paymentCode && gig.deliveryPayer === "receiver" && (
+                                {w.status === "payment" && gig.drops.length === 0 && !w.paymentCode && gig.deliveryPayer === "receiver" && (
                                   <div className="mt-2 border-t border-hairline pt-2">
                                     <p className="text-xs text-muted">
                                       Waiting for the cash — {w.workerName} is collecting{" "}
@@ -1347,9 +1368,11 @@ export default function HostGigDetailPage({ params }: { params: Promise<{ gigTyp
             gig={gig}
             worker={paymentTarget}
             defaultAmount={invoiceAmount}
+            startAtRating={rateOnly}
             onOpenChange={(open) => {
               if (!open) {
                 setPaymentTarget(null);
+                setRateOnly(false);
                 setInvoiceAmount(null);
               }
             }}
